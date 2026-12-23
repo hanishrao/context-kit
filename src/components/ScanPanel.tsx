@@ -82,6 +82,11 @@ export default function ScanPanel({ onApply }: Props) {
         <code className="text-violet-600 dark:text-violet-400">AGENTS.md</code> + manifest using only commands that
         actually declared in your manifest. Nothing leaves your browser.
       </p>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-2">
+        Prefer the terminal?{' '}
+        <code className="text-violet-600 dark:text-violet-400">npx @raohanish/contextkit doctor</code> — same
+        doctor, zero dependencies, CI-friendly exit codes.
+      </p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <div>
