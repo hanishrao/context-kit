@@ -3,6 +3,8 @@ import { ArrowRight, ArrowLeft, Package, Sun, Moon, Coffee } from 'lucide-react'
 import ToolPicker from './components/ToolPicker'
 import AssistantPicker from './components/AssistantPicker'
 import Preview from './components/Preview'
+import ScanPanel from './components/ScanPanel'
+import type { ScanResult } from './lib/scan'
 import type { Tool } from './data/tools'
 import { TOOLS } from './data/tools'
 import type { Assistant } from './data/assistants'
@@ -80,6 +82,8 @@ export default function App() {
   const [projectName, setProjectName] = useState(initial.projectName)
   const [selectedVersions, setSelectedVersions] = useState<Record<string, string>>(initial.selectedVersions)
   const [customRules, setCustomRules] = useState(initial.customRules)
+  const [scan, setScan] = useState<ScanResult | undefined>(undefined)
+  const [skillIds, setSkillIds] = useState<string[]>([])
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
 
   useEffect(() => {
@@ -112,6 +116,8 @@ export default function App() {
     setProjectName('my-project')
     setSelectedVersions({})
     setCustomRules('')
+    setScan(undefined)
+    setSkillIds([])
   }
 
   return (
@@ -204,6 +210,17 @@ export default function App() {
 
         {/* Step content */}
         {step === 0 && (
+          <ScanPanel
+            onApply={(tools, versions, name, result, skills) => {
+              setSelectedTools(tools)
+              setSelectedVersions(versions)
+              setProjectName(name)
+              setScan(result)
+              setSkillIds(skills)
+            }}
+          />
+        )}
+        {step === 0 && (
           <ToolPicker
             selected={selectedTools}
             onChange={setSelectedTools}
@@ -223,6 +240,8 @@ export default function App() {
             projectName={projectName}
             selectedVersions={selectedVersions}
             customRules={customRules}
+            scan={scan}
+            skillIds={skillIds}
           />
         )}
 
@@ -272,7 +291,7 @@ export default function App() {
           <span>Works with Claude Code · Cursor · Windsurf · GitHub Copilot · any LLM</span>
           <div className="flex items-center gap-3">
             <a
-              href="https://github.com/Hyraze/context-kit"
+              href="https://github.com/hanishrao/context-kit"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"

@@ -1,7 +1,7 @@
 {
   "name": "context-kit",
   "version": "0.1.0",
-  "description": "Generate AI context for your dev stack — works with any LLM or coding assistant",
+  "description": "Generate AI context for your dev stack \u2014 works with any LLM or coding assistant",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -17,7 +17,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src",
     "prepare": "husky",
-    "verify:agent": "node scripts/verify-agent-context.mjs"
+    "verify:agent": "node scripts/verify-agent-context.mjs",
+    "doctor": "node scripts/context-kit.mjs doctor"
   },
   "dependencies": {
     "jszip": "^3.10.1",
@@ -52,5 +53,8 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
     "vitest": "^4.1.0"
+  },
+  "bin": {
+    "context-kit": "scripts/context-kit.mjs"
   }
 }

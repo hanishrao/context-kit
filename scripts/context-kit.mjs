@@ -1,0 +1,325 @@
+#!/usr/bin/env node
+// context-kit CLI — zero dependencies, Node >= 18.
+//
+//   node scripts/context-kit.mjs scan      [--dir path] [--json]
+//   node scripts/context-kit.mjs doctor    [--dir path] [--json]
+//   node scripts/context-kit.mjs generate  [--dir path] [--write]
+//   node scripts/context-kit.mjs check     [--dir path]   (drift check, CI)
+//   node scripts/context-kit.mjs proof     [--dir path]
+//
+// Commands are derived only from tools declared in the repo manifest
+// (package.json / pyproject.toml / requirements.txt / go.mod / Cargo.toml).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+
+const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml']
+const majorOf = r => (String(r).match(/(\d+)/) || [])[1] || ''
+
+const JS_MAP = {
+  next: ['nextjs', 'Next.js'], react: ['react', 'React'], vue: ['vue', 'Vue'],
+  tailwindcss: ['tailwind', 'Tailwind CSS'], express: ['express', 'Express'],
+  '@prisma/client': ['prisma', 'Prisma'], prisma: ['prisma', 'Prisma'],
+  'drizzle-orm': ['drizzle', 'Drizzle'], '@supabase/supabase-js': ['supabase', 'Supabase'],
+  zod: ['zod', 'Zod'], vitest: ['vitest', 'Vitest'], '@playwright/test': ['playwright', 'Playwright'],
+  zustand: ['zustand', 'Zustand'], redis: ['redis', 'Redis'], ioredis: ['redis', 'Redis'],
+  openai: ['openai', 'OpenAI'], '@anthropic-ai/sdk': ['anthropic', 'Anthropic'],
+  'next-auth': ['authjs', 'Auth.js'], '@trpc/server': ['trpc', 'tRPC'],
+  mongoose: ['mongodb', 'MongoDB'], pg: ['postgresql', 'PostgreSQL'],
+}
+const PY_MAP = {
+  fastapi: ['fastapi', 'FastAPI'], django: ['django', 'Django'], flask: ['flask', 'Flask'],
+  sqlalchemy: ['sqlalchemy', 'SQLAlchemy'], pytest: ['pytest', 'pytest'], ruff: ['ruff', 'Ruff'],
+  mypy: ['mypy', 'mypy'], pydantic: ['pydantic', 'Pydantic'], celery: ['celery', 'Celery'],
+  redis: ['redis', 'Redis'], uvicorn: ['uvicorn', 'Uvicorn'],
+}
+const GO_MAP = {
+  'github.com/gin-gonic/gin': ['gin', 'Gin'], 'github.com/labstack/echo': ['echo', 'Echo'],
+  'github.com/gofiber/fiber': ['fiber', 'Fiber'], 'gorm.io/gorm': ['gorm', 'GORM'],
+}
+const RUST_MAP = {
+  axum: ['axum', 'Axum'], 'actix-web': ['actix-web', 'Actix Web'], rocket: ['rocket', 'Rocket'],
+  tokio: ['tokio', 'Tokio'], serde: ['serde', 'Serde'], sqlx: ['sqlx', 'SQLx'], diesel: ['diesel', 'Diesel'],
+}
+
+function detect(deps, map) {
+  const out = new Map()
+  for (const [dep, range] of Object.entries(deps)) {
+    const hit = map[dep] || map[dep.toLowerCase()]
+    if (hit && !out.has(hit[0])) {
+      out.set(hit[0], { tool: hit[0], name: hit[1], via: dep, range, major: majorOf(range) })
+    }
+  }
+  return [...out.values()]
+}
+
+function scanDir(dir) {
+  const manifestFile = MANIFESTS.find(f => existsSync(join(dir, f)))
+  if (!manifestFile) {
+    throw new Error(`No manifest found in ${dir} (looked for ${MANIFESTS.join(', ')})`)
+  }
+  const text = readFileSync(join(dir, manifestFile), 'utf8')
+  const base = { manifestFile, scripts: {}, dependencies: {}, detected: [], commands: [], runtime: null }
+
+  if (manifestFile === 'package.json') {
+    const pkg = JSON.parse(text)
+    const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }
+    const pm = (pkg.packageManager || 'npm').split('@')[0]
+    const run = s => (pm === 'npm' ? `npm run ${s}` : `${pm} ${s}`)
+    const commands = [{ label: 'install', command: pm === 'npm' ? 'npm ci' : `${pm} install` }]
+    for (const [label, cands] of [['dev', ['dev']], ['build', ['build']], ['test', ['test']], ['lint', ['lint']], ['typecheck', ['typecheck', 'type-check']]]) {
+      const found = cands.find(c => c in (pkg.scripts || {}))
+      if (found) commands.push({ label, command: run(found) })
+    }
+    return {
+      ...base, ecosystem: 'javascript', project: pkg.name || basename(dir), packageManager: pm,
+      runtime: pkg.engines?.node ? `Node ${pkg.engines.node}` : null,
+      scripts: pkg.scripts || {}, dependencies: deps, detected: detect(deps, JS_MAP), commands,
+    }
+  }
+
+  if (manifestFile === 'pyproject.toml' || manifestFile === 'requirements.txt') {
+    const deps = {}
+    if (manifestFile === 'requirements.txt') {
+      for (const line of text.split('\n')) {
+        const m = line.trim().match(/^([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*([<>=!~].*)?$/)
+        if (m && !line.trim().startsWith('#') && !line.trim().startsWith('-')) deps[m[1].toLowerCase()] = (m[2] || '').trim()
+      }
+    } else {
+      for (const m of text.matchAll(/"([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*([<>=!~][^"]*)?"/g)) deps[m[1].toLowerCase()] = (m[2] || '').trim()
+      delete deps.python
+    }
+    const pm = text.includes('[tool.uv]') ? 'uv' : text.includes('[tool.poetry]') ? 'poetry' : 'pip'
+    const commands = [{ label: 'install', command: pm === 'uv' ? 'uv sync' : pm === 'poetry' ? 'poetry install' : manifestFile === 'requirements.txt' ? 'pip install -r requirements.txt' : 'pip install -e .' }]
+    if ('pytest' in deps) commands.push({ label: 'test', command: 'pytest' })
+    if ('ruff' in deps) commands.push({ label: 'lint', command: 'ruff check .' }, { label: 'format', command: 'ruff format --check .' })
+    if ('mypy' in deps) commands.push({ label: 'typecheck', command: 'mypy .' })
+    const name = (text.match(/\[project\][\s\S]*?^name\s*=\s*"([^"]+)"/m) || [])[1]
+    const py = (text.match(/requires-python\s*=\s*"([^"]+)"/) || [])[1]
+    return {
+      ...base, ecosystem: 'python', project: name || basename(dir), packageManager: pm,
+      runtime: py ? `Python ${py}` : null, dependencies: deps, detected: detect(deps, PY_MAP), commands,
+    }
+  }
+
+  if (manifestFile === 'go.mod') {
+    const deps = {}
+    for (const m of text.matchAll(/^\s*([\w.-]+\.[\w./-]+)\s+(v[\w.-]+)/gm)) deps[m[1]] = m[2]
+    const goVersion = (text.match(/^go\s+(\d+\.\d+)/m) || [])[1]
+    const moduleName = (text.match(/^module\s+(\S+)/m) || [])[1] || basename(dir)
+    return {
+      ...base, ecosystem: 'go', project: moduleName.split('/').pop(), packageManager: 'go modules',
+      runtime: goVersion ? `Go ${goVersion}` : null, dependencies: deps,
+      detected: [{ tool: 'go', name: 'Go', via: 'go.mod', range: goVersion ? `go ${goVersion}` : '', major: (goVersion || '').split('.')[0] || '' }, ...detect(deps, GO_MAP)],
+      commands: [
+        { label: 'install', command: 'go mod download' }, { label: 'build', command: 'go build ./...' },
+        { label: 'test', command: 'go test ./...' }, { label: 'lint', command: 'go vet ./...' },
+        { label: 'format', command: 'gofmt -l .' },
+      ],
+    }
+  }
+
+  // Cargo.toml
+  const deps = {}
+  for (const section of [text.match(/\[dependencies\]([\s\S]*?)(?:\n\[|$)/)?.[1] || '', text.match(/\[dev-dependencies\]([\s\S]*?)(?:\n\[|$)/)?.[1] || '']) {
+    for (const m of section.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]+)"|\{[^}]*version\s*=\s*"([^"]+)")/gm)) {
+      deps[m[1].toLowerCase()] = m[2] || m[3] || ''
+    }
+  }
+  const edition = (text.match(/^edition\s*=\s*"(\d+)"/m) || [])[1]
+  const name = (text.match(/\[package\][\s\S]*?^name\s*=\s*"([^"]+)"/m) || [])[1]
+  return {
+    ...base, ecosystem: 'rust', project: name || basename(dir), packageManager: 'cargo',
+    runtime: edition ? `Rust edition ${edition}` : null, dependencies: deps,
+    detected: [{ tool: 'rust', name: 'Rust', via: 'Cargo.toml', range: edition ? `edition ${edition}` : '', major: '' }, ...detect(deps, RUST_MAP)],
+    commands: [
+      { label: 'install', command: 'cargo fetch' }, { label: 'build', command: 'cargo build' },
+      { label: 'test', command: 'cargo test' }, { label: 'lint', command: 'cargo clippy -- -D warnings' },
+      { label: 'format', command: 'cargo fmt --check' },
+    ],
+  }
+}
+
+function doctor(scan, existingContext) {
+  const findings = []
+  const labels = new Set(scan.commands.map(c => c.label))
+  const add = (severity, title, detail, fix) => findings.push({ severity, title, detail, fix })
+  if (!labels.has('test')) add('critical', 'No test command', `${scan.manifestFile} declares no test command; an agent cannot verify its changes.`, 'Add a test runner before trusting agent edits.')
+  if (scan.scripts.test && /no test specified/i.test(scan.scripts.test)) add('critical', 'Test script is a placeholder', scan.scripts.test, 'Replace with a real test runner.')
+  if (!labels.has('lint')) add('warning', 'No lint command', 'Style/correctness issues from agents will slip through.', 'Add a linter.')
+  if (scan.ecosystem !== 'python' && !labels.has('build')) add('warning', 'No build command', 'An agent cannot confirm the app compiles.', 'Add a build command.')
+  if (!scan.runtime) add('info', 'Runtime version not pinned', `No runtime version in ${scan.manifestFile}.`, 'Pin the runtime version.')
+  const ctx = (existingContext || '').trim()
+  if (ctx) {
+    if (ctx.split('\n').length > 200 || ctx.length > 8000) add('warning', 'Existing context is bloated', `${ctx.split('\n').length} lines.`, 'Cut to under ~150 lines.')
+    for (const d of scan.detected) {
+      if (!d.major) continue
+      const m = ctx.match(new RegExp(`${d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i'))
+      if (m && m[1] !== d.major) add('critical', `Stale ${d.name} version`, `Context says ${d.name} ${m[1]}, ${scan.manifestFile} has ${d.via}@${d.range}.`, 'Regenerate context: context-kit generate --write')
+    }
+  }
+  const score = Math.max(0, 100 - findings.reduce((s, f) => s + (f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3), 0))
+  return { findings, score }
+}
+
+function generateFiles(scan) {
+  const today = new Date().toISOString().split('T')[0]
+  const done = scan.commands.filter(c => ['lint', 'typecheck', 'test', 'build'].includes(c.label))
+  const agents = `# ${scan.project} — agent guide
+
+Generated by context-kit on ${today} from this repo's \`${scan.manifestFile}\`.
+Every command below is derived from that manifest. If one stops being true,
+\`context-kit check\` fails — fix this file and \`.context-kit/manifest.json\` together.
+
+## Stack (detected, with versions)
+
+${scan.detected.map(d => `- **${d.name} ${d.major}** (\`${d.via}@${d.range}\`)`).join('\n') || '- (no known stack detected)'}
+${scan.runtime ? `- Runtime: ${scan.runtime}\n` : ''}- Package manager: ${scan.packageManager}
+
+## Verified commands
+
+\`\`\`bash
+${scan.commands.map(c => c.command.padEnd(32) + `# ${c.label}`).join('\n')}
+\`\`\`
+
+## Definition of done
+
+A change is done when ${done.length ? done.map(c => `\`${c.command}\``).join(', ') + ' all pass' : 'the commands above pass'}, and new behaviour has a test.
+
+## Boundaries
+
+- Do not edit lockfiles by hand; regenerate via ${scan.packageManager}.
+- Do not commit build output, coverage, or \`.env*\` — reference env var names only.
+- Do not add a dependency without saying why; prefer what is already installed.
+`
+  const manifest = {
+    project: scan.project, ecosystem: scan.ecosystem, manifestFile: scan.manifestFile,
+    generatedBy: 'context-kit', generatedAt: today, packageManager: scan.packageManager,
+    runtime: scan.runtime,
+    stack: scan.detected.map(d => ({ tool: d.tool, via: d.via, range: d.range, major: d.major })),
+    commands: Object.fromEntries(scan.commands.map(c => [c.label, c.command])),
+    definitionOfDone: done.map(c => c.command),
+  }
+  return { agents, manifest }
+}
+
+function checkDrift(dir, scan) {
+  const manifestPath = join(dir, '.context-kit', 'manifest.json')
+  if (!existsSync(manifestPath)) {
+    return { ok: false, problems: ['No .context-kit/manifest.json — run: context-kit generate --write'] }
+  }
+  const saved = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const problems = []
+  const currentByTool = new Map(scan.detected.map(d => [d.tool, d]))
+  for (const entry of saved.stack || []) {
+    const now = currentByTool.get(entry.tool)
+    if (!now) problems.push(`stack entry ${entry.tool} (${entry.via}) is no longer in ${scan.manifestFile}`)
+    else if (now.range !== entry.range) problems.push(`${entry.via} changed: context says ${entry.range}, ${scan.manifestFile} has ${now.range}`)
+  }
+  // Only flag new stack entries when the saved manifest tracks stack at all;
+  // a hand-written richer manifest (extra commands, no stack list) is fine.
+  if ((saved.stack || []).length > 0) {
+    for (const d of scan.detected) {
+      if (!saved.stack.some(e => e.tool === d.tool)) problems.push(`new stack entry ${d.name} ${d.major} not in context — regenerate`)
+    }
+  }
+  const currentCommands = Object.fromEntries(scan.commands.map(c => [c.label, c.command]))
+  const normalize = c => c.replace(/^(npm|pnpm|yarn|bun) run /, '$1 ')
+  for (const [label, command] of Object.entries(saved.commands || {})) {
+    // Ignore extra hand-written commands the scanner does not derive.
+    if (!(label in currentCommands)) continue
+    if (normalize(currentCommands[label]) !== normalize(command)) {
+      problems.push(`command "${label}" drifted: context "${command}", now "${currentCommands[label]}"`)
+    }
+  }
+  const agentsPath = join(dir, 'AGENTS.md')
+  if (!existsSync(agentsPath)) problems.push('AGENTS.md is missing')
+  return { ok: problems.length === 0, problems }
+}
+
+function proof(scan, existing, generated) {
+  const checks = []
+  for (const c of scan.commands.filter(c => ['dev', 'test', 'lint', 'typecheck', 'build'].includes(c.label))) {
+    checks.push({ task: `Run the ${c.label} command without guessing`, truth: c.command, before: existing.includes(c.command), after: generated.includes(c.command) })
+  }
+  for (const d of scan.detected.filter(d => d.major)) {
+    const re = new RegExp(`${d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i')
+    const verdict = t => { const m = t.match(re); return !!m && m[1] === d.major }
+    checks.push({ task: `Write ${d.name} ${d.major}-era code`, truth: `${d.name} ${d.major}`, before: verdict(existing), after: verdict(generated) })
+  }
+  checks.push({ task: 'Know when a change is done', truth: 'definition of done', before: /definition of done|done when/i.test(existing), after: /definition of done/i.test(generated) })
+  checks.push({ task: 'Avoid lockfiles/secrets', truth: 'boundaries', before: /do not (edit|commit)|lockfile|\.env/i.test(existing), after: /do not edit lockfiles/i.test(generated) })
+  const score = k => (checks.length ? Math.round(checks.filter(c => c[k]).length / checks.length * 100) : 0)
+  return { checks, beforeScore: score('before'), afterScore: score('after') }
+}
+
+// ─── CLI ─────────────────────────────────────────────────────────────────────
+const [command, ...rest] = process.argv.slice(2)
+const flag = name => rest.includes(name)
+const dirArg = rest[rest.indexOf('--dir') + 1]
+const dir = resolve(flag('--dir') && dirArg ? dirArg : '.')
+const asJson = flag('--json')
+
+try {
+  if (!command || command === '--help' || command === '-h') {
+    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write]')
+    process.exit(command ? 0 : 1)
+  }
+  const scan = scanDir(dir)
+  const existingPath = ['AGENTS.md', 'CLAUDE.md'].map(f => join(dir, f)).find(p => existsSync(p))
+  const existing = existingPath ? readFileSync(existingPath, 'utf8') : ''
+
+  if (command === 'scan') {
+    if (asJson) console.log(JSON.stringify(scan, null, 2))
+    else {
+      console.log(`${scan.project} (${scan.ecosystem}, ${scan.manifestFile})`)
+      console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.major}`).join(', ') || 'none detected'}`)
+      console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
+    }
+  } else if (command === 'doctor') {
+    const { findings, score } = doctor(scan, existing)
+    if (asJson) console.log(JSON.stringify({ score, findings }, null, 2))
+    else {
+      console.log(`Doctor score: ${score}/100`)
+      for (const f of findings) console.log(`${f.severity === 'critical' ? '✗' : f.severity === 'warning' ? '⚠' : 'ℹ'} ${f.title} — ${f.detail}\n  Fix: ${f.fix}`)
+      if (!findings.length) console.log('✓ No findings.')
+    }
+    process.exit(findings.some(f => f.severity === 'critical') ? 1 : 0)
+  } else if (command === 'generate') {
+    const { agents, manifest } = generateFiles(scan)
+    if (flag('--write')) {
+      mkdirSync(join(dir, '.context-kit'), { recursive: true })
+      writeFileSync(join(dir, 'AGENTS.md'), agents)
+      writeFileSync(join(dir, '.context-kit', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+      console.log('Wrote AGENTS.md and .context-kit/manifest.json')
+    } else {
+      console.log(agents)
+      console.log('--- .context-kit/manifest.json ---')
+      console.log(JSON.stringify(manifest, null, 2))
+      console.log('\nRe-run with --write to save these files.')
+    }
+  } else if (command === 'check') {
+    const { ok, problems } = checkDrift(dir, scan)
+    if (asJson) console.log(JSON.stringify({ ok, problems }, null, 2))
+    else if (ok) console.log('✓ Agent context is in sync with ' + scan.manifestFile)
+    else {
+      console.error('✗ Agent context has drifted:')
+      for (const p of problems) console.error(`  - ${p}`)
+      console.error('Fix: context-kit generate --write, then commit AGENTS.md + .context-kit/manifest.json')
+    }
+    process.exit(ok ? 0 : 1)
+  } else if (command === 'proof') {
+    const { agents } = generateFiles(scan)
+    const result = proof(scan, existing, agents)
+    if (asJson) console.log(JSON.stringify(result, null, 2))
+    else {
+      console.log(`Agent readiness: ${result.beforeScore}% → ${result.afterScore}% (deterministic check, not an LLM run)`)
+      for (const c of result.checks) console.log(`${c.before ? '✅' : '❌'} → ${c.after ? '✅' : '❌'}  ${c.task}  (${c.truth})`)
+    }
+  } else {
+    console.error(`Unknown command: ${command}`)
+    process.exit(1)
+  }
+} catch (err) {
+  console.error(`context-kit: ${err.message}`)
+  process.exit(1)
+}

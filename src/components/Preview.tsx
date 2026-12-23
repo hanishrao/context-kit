@@ -4,6 +4,7 @@ import type { Tool } from '../data/tools'
 import type { Assistant, OutputFile } from '../data/assistants'
 import { generateContextKit, mergeFiles, downloadZip, copyToClipboard } from '../lib/generator'
 import type { GenerateOptions } from '../lib/generator'
+import type { ScanResult } from '../lib/scan'
 
 /** Render a step string, converting `backtick` tokens to <code> elements */
 function renderStep(step: string): React.ReactNode {
@@ -21,11 +22,13 @@ interface Props {
   projectName: string
   selectedVersions?: Record<string, string>
   customRules?: string
+  scan?: ScanResult
+  skillIds?: string[]
 }
 
-export default function Preview({ tools, assistants, projectName, selectedVersions, customRules }: Props) {
+export default function Preview({ tools, assistants, projectName, selectedVersions, customRules, scan, skillIds }: Props) {
   const options: GenerateOptions = { selectedVersions, customRules }
-  const [files] = useState<OutputFile[]>(() => mergeFiles(tools, assistants, projectName, options))
+  const [files] = useState<OutputFile[]>(() => mergeFiles(tools, assistants, projectName, options, scan, skillIds))
   const [expandedFile, setExpandedFile] = useState<string>(files[0]?.path ?? '')
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
@@ -43,14 +46,14 @@ export default function Preview({ tools, assistants, projectName, selectedVersio
     setDownloading(true)
     setDownloadError(null)
     try {
-      const result = await generateContextKit(tools, assistants, projectName, { selectedVersions, customRules })
+      const result = await generateContextKit(tools, assistants, projectName, { selectedVersions, customRules }, scan, skillIds)
       downloadZip(result.zipBlob, projectName)
     } catch (err) {
       setDownloadError(err instanceof Error ? err.message : 'Download failed. Please try again.')
     } finally {
       setDownloading(false)
     }
-  }, [tools, assistants, projectName, selectedVersions, customRules])
+  }, [tools, assistants, projectName, selectedVersions, customRules, scan, skillIds])
 
   const handleCopy = useCallback(async (path: string, content: string) => {
     setCopyFailed(false)

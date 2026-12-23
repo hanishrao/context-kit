@@ -42,6 +42,11 @@ src/data/tools.ts            24 tool definitions + CATEGORIES + PRESETS (large f
 src/data/assistants.ts       6 assistant generators + shared content builders
 src/data/combos.ts           cross-tool rules (e.g. Next.js + Prisma)
 src/lib/generator.ts         mergeFiles, generateContextKit (JSZip), downloadZip
+src/lib/scan.ts              manifest scan (JS/Python/Go/Rust) + doctor + verified setup
+src/lib/proof.ts             before/after agent-readiness proof (deterministic)
+src/lib/skills.ts            vetted skills catalog + recommendations
+scripts/context-kit.mjs      zero-dep CLI: scan/doctor/generate/check/proof
+action.yml                   GitHub Action: drift check in CI
 src/lib/generator.test.ts    generator + data smoke tests
 src/components/App.test.tsx  UI tests
 src/main.tsx                 entry + ErrorBoundary
@@ -74,7 +79,7 @@ src/main.tsx                 entry + ErrorBoundary
 
 - Generated Cursor output still uses legacy `.cursorrules`; Claude skills are
   flat `.claude/skills/<tool>.md` instead of `<name>/SKILL.md` folders.
-- No `AGENTS.md`/Codex output yet in the generator itself.
+- Generator emits AGENTS.md + manifest + vetted skills when a manifest is scanned; manual-pick flow still uses legacy per-assistant formats.
 - README/footer links still point at the old `Hyraze/context-kit` name in
   places; generated headers say `context-kit.dev`, live site is
   `ck.collectiveai.tools`.

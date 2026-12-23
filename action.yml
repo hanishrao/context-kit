@@ -1,0 +1,21 @@
+name: context-kit drift check
+description: Fail CI when AGENTS.md / .context-kit/manifest.json drift from the repo manifest (package.json, pyproject.toml, go.mod, Cargo.toml).
+author: hanishrao
+inputs:
+  dir:
+    description: Directory containing the repo manifest and .context-kit/manifest.json
+    required: false
+    default: '.'
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Check agent context drift
+      shell: bash
+      run: node "${{ github.action_path }}/scripts/context-kit.mjs" check --dir "${{ inputs.dir }}"
+branding:
+  icon: 'check-circle'
+  color: 'purple'
