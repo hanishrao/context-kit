@@ -12,6 +12,8 @@
 
 **[Try it live →](https://ck.collectiveai.tools)** — runs entirely in your browser, nothing is uploaded.
 
+![context-kit doctor catching a stale Next.js version and missing test command, then agent-readiness proof going 13% to 100%](docs/assets/doctor-demo.svg)
+
 ## How it works
 
 ### 1. Scan — don't pick from a list
