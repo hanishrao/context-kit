@@ -5,13 +5,13 @@ Keep your agent context correct automatically. Zero dependencies, Node ≥ 18.
 ## CLI
 
 ```bash
-npx context-kit-cli scan      # detect stack + verified commands
-npx context-kit-cli doctor    # score /100 + findings (exit 1 on critical)
-npx context-kit-cli generate --write   # write AGENTS.md + .context-kit/manifest.json
-npx context-kit-cli check     # drift check (exit 1 when context is stale) — for CI
-npx context-kit-cli proof     # before/after agent-readiness, deterministic
+npx @raohanish/contextkit scan      # detect stack + verified commands
+npx @raohanish/contextkit doctor    # score /100 + findings (exit 1 on critical)
+npx @raohanish/contextkit generate --write   # write AGENTS.md + .context-kit/manifest.json
+npx @raohanish/contextkit check     # drift check (exit 1 when context is stale) — for CI
+npx @raohanish/contextkit proof     # before/after agent-readiness, deterministic
 
-# Or install globally: npm install -g context-kit-cli
+# Or install globally: npm install -g @raohanish/contextkit
 # From a clone, the same CLI is: node scripts/context-kit.mjs <command>
 
 # Options: --dir <path>  --json
