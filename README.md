@@ -44,7 +44,7 @@ Download a zip containing:
 - **`.context-kit/manifest.json`** — machine-readable twin of the above
 - **`scripts/verify-agent-context.mjs`** — fails when the manifest drifts from your repo manifest
 - **`.github/workflows/context-kit-drift.yml`** — CI drift check, ready to commit
-- Assistant config (`CLAUDE.md`, `.cursorrules`, …), per-tool skills, ADRs, slash commands, `.env.example`
+- Assistant config (`CLAUDE.md`, `.cursor/rules/*.mdc`, …), per-tool skills, ADRs, slash commands, `.env.example`
 
 Every command is derived from tools **declared in your manifest** — never invented. No test script in `package.json`? You won't be told to run one.
 

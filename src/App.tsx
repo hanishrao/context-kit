@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, ArrowLeft, Package, Sun, Moon, Coffee } from 'lucide-react'
+import { ArrowRight, ArrowLeft, Package, Sun, Moon, Coffee, Link2, Check } from 'lucide-react'
 import ToolPicker from './components/ToolPicker'
 import AssistantPicker from './components/AssistantPicker'
 import Preview from './components/Preview'
@@ -85,6 +85,7 @@ export default function App() {
   const [scan, setScan] = useState<ScanResult | undefined>(undefined)
   const [skillIds, setSkillIds] = useState<string[]>([])
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
+  const [linkCopied, setLinkCopied] = useState(false)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
@@ -108,6 +109,16 @@ export default function App() {
       return `${selectedAssistants.length} assistant${selectedAssistants.length !== 1 ? 's' : ''} selected`
     return null
   }, [step, selectedTools.length, selectedAssistants.length])
+
+  async function handleCopyShareLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      setLinkCopied(true)
+      window.setTimeout(() => setLinkCopied(false), 2000)
+    } catch {
+      // Clipboard unavailable (permissions/insecure context) — URL bar still has the link.
+    }
+  }
 
   function handleReset(): void {
     setStep(0)
@@ -168,6 +179,17 @@ export default function App() {
                 </li>
               ))}
             </ol>
+
+            {/* Copy share link (state lives in the URL) */}
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              aria-label="Copy share link"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              {linkCopied ? <Check className="w-4 h-4 text-emerald-500" aria-hidden="true" /> : <Link2 className="w-4 h-4" aria-hidden="true" />}
+              <span className="hidden sm:inline">{linkCopied ? 'Copied' : 'Share'}</span>
+            </button>
 
             {/* Theme toggle */}
             <button
