@@ -58,11 +58,11 @@ Every skill declares its **permissions and token cost**; none bundle scripts, ne
 ### 6. Stay correct — CLI + GitHub Action
 
 ```bash
-npx context-kit-cli scan              # stack + verified commands
-npx context-kit-cli doctor            # score /100 (exit 1 on critical)
-npx context-kit-cli generate --write  # AGENTS.md + .context-kit/manifest.json
-npx context-kit-cli check             # drift check for CI (exit 1 when stale)
-npx context-kit-cli proof             # before/after agent readiness
+npx @raohanish/contextkit scan              # stack + verified commands
+npx @raohanish/contextkit doctor            # score /100 (exit 1 on critical)
+npx @raohanish/contextkit generate --write  # AGENTS.md + .context-kit/manifest.json
+npx @raohanish/contextkit check             # drift check for CI (exit 1 when stale)
+npx @raohanish/contextkit proof             # before/after agent readiness
 ```
 
 Zero dependencies, Node ≥ 18, `--dir` / `--json` supported. Or add the Action and context can never silently go stale:
