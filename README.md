@@ -6,6 +6,8 @@
 [![Ko-fi](https://img.shields.io/badge/support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/hanish)
 [![Live](https://img.shields.io/badge/try%20it-live-7c3aed)](https://ck.collectiveai.tools)
 
+<a href="https://collectiveai.tools/tools/6b2bcdeef7902dec147c82d3?utm_source=badge" target="_blank" rel="noopener"><img src="https://collectiveai.tools/api/badge/6b2bcdeef7902dec147c82d3.svg" alt="Featured on Collective AI Tools" width="220" height="56"></a>
+
 > **Your `CLAUDE.md` says Next 14. Your `package.json` says Next 15. Your agent is writing last year's code.**
 >
 > context-kit is an **Agent Setup Doctor**: it scans your real repo manifest, doctors your existing agent context, generates a verified setup, proves the improvement, and keeps it correct in CI.
