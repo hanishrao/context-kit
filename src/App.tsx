@@ -289,7 +289,20 @@ export default function App() {
       <footer className="border-t border-zinc-200/60 dark:border-zinc-800/60 mt-20">
         <div className="max-w-5xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-zinc-500 dark:text-zinc-400">
           <span>Works with Claude Code · Cursor · Windsurf · GitHub Copilot · any LLM</span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap justify-center">
+            <a
+              href="https://collectiveai.tools/tools/6b2bcdeef7902dec147c82d3?utm_source=badge"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Featured on Collective AI Tools"
+            >
+              <img
+                src="https://collectiveai.tools/api/badge/6b2bcdeef7902dec147c82d3.svg"
+                alt="Featured on Collective AI Tools"
+                width={220}
+                height={56}
+              />
+            </a>
             <a
               href="https://github.com/hanishrao/context-kit"
               target="_blank"
