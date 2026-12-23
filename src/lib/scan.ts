@@ -1,0 +1,408 @@
+import type { Tool } from '../data/tools'
+import { TOOLS } from '../data/tools'
+import type { OutputFile } from '../data/assistants'
+
+/**
+ * Phase 1 — scan + verified setup + doctor.
+ *
+ * "Verified" here means source-verified: every command we emit exists in the
+ * user's own package.json scripts. We never invent a command. (Executing the
+ * commands is Phase 2's before/after proof.)
+ */
+
+export interface DetectedTool {
+  toolId: string
+  /** Exact version range from package.json, e.g. "^15.1.0" */
+  range: string
+  /** Major version, e.g. "15" — matches Tool.versions entries */
+  major: string
+  /** Dependency name that matched, e.g. "next" */
+  via: string
+}
+
+export interface ScanResult {
+  projectName: string
+  packageManager: string
+  nodeEngine: string | null
+  scripts: Record<string, string>
+  dependencies: Record<string, string>
+  detected: DetectedTool[]
+  /** Dependencies we recognise as notable but have no tool pack for yet */
+  unmapped: string[]
+}
+
+export interface DoctorFinding {
+  severity: 'critical' | 'warning' | 'info'
+  title: string
+  detail: string
+  fix: string
+}
+
+/** dependency name -> context-kit tool id */
+const DEP_TO_TOOL: Record<string, string> = {
+  next: 'nextjs',
+  react: 'react',
+  vue: 'vue',
+  nuxt: 'vue',
+  tailwindcss: 'tailwind',
+  express: 'express',
+  '@nestjs/core': 'express',
+  mongodb: 'mongodb',
+  mongoose: 'mongodb',
+  pg: 'postgresql',
+  postgres: 'postgresql',
+  '@supabase/supabase-js': 'supabase',
+  openai: 'openai',
+  '@anthropic-ai/sdk': 'anthropic',
+  vitest: 'vitest',
+  jest: 'vitest',
+  '@playwright/test': 'playwright',
+  playwright: 'playwright',
+  '@prisma/client': 'prisma',
+  prisma: 'prisma',
+  zod: 'zod',
+  'drizzle-orm': 'drizzle',
+  'next-auth': 'authjs',
+  '@auth/core': 'authjs',
+  zustand: 'zustand',
+  redis: 'redis',
+  ioredis: 'redis',
+  '@trpc/server': 'trpc',
+  wrangler: 'cloudflare-workers',
+  vercel: 'vercel',
+}
+
+/** Notable deps worth surfacing even without a tool pack. */
+const NOTABLE_UNMAPPED = [
+  'typescript', 'vite', 'webpack', 'eslint', 'prettier', 'turbo',
+  '@tanstack/react-query', 'axios', 'stripe', 'firebase', 'graphql',
+  '@apollo/client', 'socket.io', 'bullmq', 'puppeteer', 'cypress',
+  'storybook', '@storybook/react', 'three', 'electron', 'react-native',
+  'expo', 'svelte', '@angular/core', 'hono', 'fastify', 'typeorm',
+  'sequelize', 'knex', 'mysql2', 'better-sqlite3', 'langchain', 'ai',
+]
+
+function majorOf(range: string): string {
+  const m = range.match(/(\d+)/)
+  return m?.[1] ?? ''
+}
+
+export function parsePackageJson(text: string): ScanResult {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('That is not valid JSON. Paste the full contents of package.json.')
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error('package.json must be a JSON object.')
+  }
+  const pkg = raw as Record<string, unknown>
+
+  const strMap = (v: unknown): Record<string, string> => {
+    if (typeof v !== 'object' || v === null) return {}
+    const out: Record<string, string> = {}
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (typeof val === 'string') out[k] = val
+    }
+    return out
+  }
+
+  const dependencies = {
+    ...strMap(pkg.dependencies),
+    ...strMap(pkg.devDependencies),
+  }
+  const scripts = strMap(pkg.scripts)
+
+  const pmField = typeof pkg.packageManager === 'string' ? pkg.packageManager : ''
+  const packageManager = pmField.split('@')[0] || 'npm'
+
+  const engines = pkg.engines as Record<string, unknown> | undefined
+  const nodeEngine = typeof engines?.node === 'string' ? engines.node : null
+
+  const detectedByTool = new Map<string, DetectedTool>()
+  const unmapped: string[] = []
+  for (const [dep, range] of Object.entries(dependencies)) {
+    const toolId = DEP_TO_TOOL[dep]
+    if (toolId) {
+      if (!detectedByTool.has(toolId)) {
+        detectedByTool.set(toolId, { toolId, range, major: majorOf(range), via: dep })
+      }
+    } else if (NOTABLE_UNMAPPED.includes(dep)) {
+      unmapped.push(dep)
+    }
+  }
+  // Express implies a Node backend even if `express` was the only signal.
+  if (detectedByTool.has('express') && !detectedByTool.has('nodejs')) {
+    detectedByTool.set('nodejs', { toolId: 'nodejs', range: nodeEngine ?? '', major: majorOf(nodeEngine ?? ''), via: 'express' })
+  }
+
+  return {
+    projectName: typeof pkg.name === 'string' && pkg.name ? pkg.name : 'my-project',
+    packageManager,
+    nodeEngine,
+    scripts,
+    dependencies,
+    detected: [...detectedByTool.values()],
+    unmapped,
+  }
+}
+
+/** Commands we can honestly recommend: only scripts that exist. */
+export function verifiedCommands(scan: ScanResult): { label: string; command: string; script: string }[] {
+  const pm = scan.packageManager
+  const run = (s: string) => (pm === 'npm' ? `npm run ${s}` : `${pm} ${s}`)
+  const wanted: [string, string[]][] = [
+    ['install', []],
+    ['dev', ['dev', 'start:dev', 'develop']],
+    ['build', ['build']],
+    ['test', ['test', 'test:run', 'test:unit']],
+    ['lint', ['lint']],
+    ['typecheck', ['typecheck', 'type-check', 'check-types', 'tsc']],
+    ['format', ['format', 'format:check']],
+  ]
+  const out: { label: string; command: string; script: string }[] = []
+  for (const [label, candidates] of wanted) {
+    if (label === 'install') {
+      out.push({ label, command: pm === 'npm' ? 'npm ci' : `${pm} install`, script: '' })
+      continue
+    }
+    const found = candidates.find(c => c in scan.scripts)
+    if (found) out.push({ label, command: run(found), script: found })
+  }
+  return out
+}
+
+const PLACEHOLDER_TEST = /no test specified|echo ["']?error/i
+
+export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding[] {
+  const findings: DoctorFinding[] = []
+  const has = (...names: string[]) => names.some(n => n in scan.scripts)
+
+  if (!has('test', 'test:run', 'test:unit')) {
+    findings.push({
+      severity: 'critical',
+      title: 'No test command',
+      detail: 'package.json has no test script, so an agent cannot verify its own changes.',
+      fix: 'Add a test runner (Vitest/Jest) and a "test" script before trusting agent edits.',
+    })
+  } else if (PLACEHOLDER_TEST.test(scan.scripts.test ?? '')) {
+    findings.push({
+      severity: 'critical',
+      title: 'Test script is a placeholder',
+      detail: `"test" runs: ${scan.scripts.test}`,
+      fix: 'Replace it with a real test runner — agents will report "tests pass" against this.',
+    })
+  }
+  if (!has('lint')) {
+    findings.push({
+      severity: 'warning',
+      title: 'No lint command',
+      detail: 'No "lint" script — style/correctness issues from agents will slip through.',
+      fix: 'Add ESLint/Biome and a "lint" script.',
+    })
+  }
+  if ('typescript' in scan.dependencies && !has('typecheck', 'type-check', 'check-types', 'tsc')) {
+    findings.push({
+      severity: 'warning',
+      title: 'TypeScript without a typecheck command',
+      detail: 'typescript is installed but no script runs tsc, so type errors hide until build.',
+      fix: 'Add "typecheck": "tsc --noEmit".',
+    })
+  }
+  if (!has('build')) {
+    findings.push({
+      severity: 'warning',
+      title: 'No build command',
+      detail: 'No "build" script — an agent cannot confirm the app compiles.',
+      fix: 'Add a "build" script.',
+    })
+  }
+  if (!scan.nodeEngine) {
+    findings.push({
+      severity: 'info',
+      title: 'Node version not pinned',
+      detail: 'No engines.node in package.json; agents and CI may run different Node versions.',
+      fix: 'Add "engines": { "node": ">=20" } (or your version) and an .nvmrc.',
+    })
+  }
+  if (scan.detected.length === 0) {
+    findings.push({
+      severity: 'info',
+      title: 'No known stack detected',
+      detail: 'None of the dependencies match a context-kit tool pack yet.',
+      fix: 'Pick tools manually below — or tell us which stack to add.',
+    })
+  }
+  if (scan.unmapped.length > 0) {
+    findings.push({
+      severity: 'info',
+      title: `Notable deps without a tool pack: ${scan.unmapped.join(', ')}`,
+      detail: 'These are in your stack but context-kit has no curated rules for them yet.',
+      fix: 'They are listed in the manifest so agents know they exist; rules are on you for now.',
+    })
+  }
+
+  const ctx = existingContext.trim()
+  if (ctx) {
+    const lines = ctx.split('\n').length
+    if (lines > 200 || ctx.length > 8000) {
+      findings.push({
+        severity: 'warning',
+        title: 'Existing context file is bloated',
+        detail: `${lines} lines / ${ctx.length} chars. Long context files get skimmed, contradict themselves, and burn tokens every session.`,
+        fix: 'Cut to under ~150 lines: commands, boundaries, and only rules the model would not guess.',
+      })
+    }
+    if (!/npm|pnpm|yarn|bun|make|cargo|pytest/.test(ctx)) {
+      findings.push({
+        severity: 'warning',
+        title: 'Existing context has no commands',
+        detail: 'No run/test/build commands mentioned — the single most useful thing for an agent.',
+        fix: 'Add the verified commands from this scan.',
+      })
+    }
+    // Stale version mentions: "Next.js 14" / "next v14" vs detected major.
+    for (const d of scan.detected) {
+      const tool = TOOLS.find(t => t.id === d.toolId)
+      if (!tool || !d.major) continue
+      const re = new RegExp(`${tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i')
+      const m = ctx.match(re)
+      if (m?.[1] && m[1] !== d.major) {
+        findings.push({
+          severity: 'critical',
+          title: `Stale ${tool.name} version in existing context`,
+          detail: `Context says ${tool.name} ${m[1]}, package.json has ${d.via}@${d.range}. Agents will write ${m[1]}-era code.`,
+          fix: `Update the context to ${tool.name} ${d.major}, or regenerate it here.`,
+        })
+      }
+    }
+    if (/(api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]{8,}['"]/i.test(ctx)) {
+      findings.push({
+        severity: 'critical',
+        title: 'Possible secret in context file',
+        detail: 'The pasted context appears to contain a credential. Context files get committed and shared.',
+        fix: 'Remove it, rotate the credential, and reference env var names only.',
+      })
+    }
+  }
+
+  return findings
+}
+
+export function doctorScore(findings: DoctorFinding[]): number {
+  let score = 100
+  for (const f of findings) {
+    score -= f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3
+  }
+  return Math.max(0, score)
+}
+
+function stackLines(scan: ScanResult, tools: Tool[]): string {
+  const byId = new Map(scan.detected.map(d => [d.toolId, d]))
+  const lines = tools.map(t => {
+    const d = byId.get(t.id)
+    return d?.range
+      ? `- **${t.name} ${d.major}** (\`${d.via}@${d.range}\`) — ${t.description}`
+      : `- **${t.name}** — ${t.description}`
+  })
+  if (scan.unmapped.length > 0) {
+    lines.push(`- Also present (no curated rules yet): ${scan.unmapped.map(u => `\`${u}@${scan.dependencies[u] ?? ''}\``).join(', ')}`)
+  }
+  return lines.join('\n')
+}
+
+/** AGENTS.md + manifest + verify script, built only from scanned facts. */
+export function generateAgentSetup(scan: ScanResult, tools: Tool[], projectName: string): OutputFile[] {
+  const commands = verifiedCommands(scan)
+  const today = new Date().toISOString().split('T')[0]
+  const doneLabels = commands.filter(c => ['lint', 'typecheck', 'test', 'build'].includes(c.label))
+
+  const agentsMd = `# ${projectName} — agent guide
+
+Generated by context-kit on ${today} from this repo's \`package.json\`.
+Every command below exists in \`package.json\` scripts — if one stops
+existing, \`node scripts/verify-agent-context.mjs\` will fail. Fix this
+file and \`.context-kit/manifest.json\` together.
+
+## Stack (detected, with versions)
+
+${stackLines(scan, tools)}
+${scan.nodeEngine ? `- Node: \`${scan.nodeEngine}\`\n` : ''}- Package manager: ${scan.packageManager}
+
+## Verified commands
+
+Run these exactly; do not guess alternatives.
+
+\`\`\`bash
+${commands.map(c => c.command.padEnd(28) + `# ${c.label}`).join('\n')}
+\`\`\`
+
+## Definition of done
+
+A change is done when ${doneLabels.length > 0 ? doneLabels.map(c => `\`${c.command}\``).join(', ') + ' all pass' : 'the commands above pass'}, and new behaviour has a test.
+
+## Boundaries
+
+- Do not edit lockfiles by hand; regenerate via ${scan.packageManager}.
+- Do not commit \`dist/\`, \`coverage/\`, or \`.env*\` — reference env var names only, never values.
+- Do not add a dependency without saying why; prefer what is already installed.
+- Match existing patterns in neighbouring files before inventing new ones.
+
+## Stack rules
+
+${tools.map(t => `### ${t.name}\n${t.bestPractices.slice(0, 5).map(r => `- ${r}`).join('\n')}`).join('\n\n')}
+`
+
+  const manifest = {
+    $schema: 'https://ck.collectiveai.tools/schemas/manifest-v1.json',
+    project: projectName,
+    generatedBy: 'context-kit',
+    generatedAt: today,
+    source: 'package.json scan',
+    packageManager: scan.packageManager,
+    nodeEngine: scan.nodeEngine,
+    stack: scan.detected.map(d => ({ tool: d.toolId, via: d.via, range: d.range, major: d.major })),
+    unmappedDependencies: scan.unmapped,
+    commands: Object.fromEntries(commands.map(c => [c.label, c.command])),
+    definitionOfDone: doneLabels.map(c => c.command),
+    doNotEdit: ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'dist/', 'coverage/', '.env*'],
+    verify: 'node scripts/verify-agent-context.mjs',
+  }
+
+  const verifyScript = `// Fails when .context-kit/manifest.json drifts from package.json.
+// Run: node scripts/verify-agent-context.mjs  (add it to CI)
+import { readFileSync } from 'node:fs'
+
+const manifest = JSON.parse(readFileSync('.context-kit/manifest.json', 'utf8'))
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+const scripts = pkg.scripts ?? {}
+const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) }
+let failed = false
+
+for (const [label, command] of Object.entries(manifest.commands ?? {})) {
+  const m = command.match(/(?:npm run|pnpm|yarn|bun run)\\s+(\\S+)/)
+  if (m && !(m[1] in scripts)) {
+    console.error(\`✗ command "\${label}" runs script "\${m[1]}" which no longer exists in package.json\`)
+    failed = true
+  }
+}
+for (const entry of manifest.stack ?? []) {
+  if (!(entry.via in deps)) {
+    console.error(\`✗ stack entry \${entry.tool} (\${entry.via}) is no longer a dependency\`)
+    failed = true
+  } else if (deps[entry.via] !== entry.range) {
+    console.error(\`✗ \${entry.via} changed: manifest \${entry.range}, package.json \${deps[entry.via]} — regenerate context\`)
+    failed = true
+  }
+}
+if (failed) process.exit(1)
+console.log('✓ agent context manifest matches package.json')
+`
+
+  return [
+    { path: 'AGENTS.md', content: agentsMd },
+    { path: '.context-kit/manifest.json', content: JSON.stringify(manifest, null, 2) + '\n' },
+    { path: 'scripts/verify-agent-context.mjs', content: verifyScript },
+  ]
+}

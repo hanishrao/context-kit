@@ -1,6 +1,8 @@
 import JSZip from 'jszip'
 import type { Tool } from '../data/tools'
 import type { Assistant, GenerateOptions, OutputFile } from '../data/assistants'
+import type { ScanResult } from './scan'
+import { generateAgentSetup } from './scan'
 
 export type { GenerateOptions }
 
@@ -20,8 +22,16 @@ export function mergeFiles(
   assistants: Assistant[],
   projectName: string,
   options?: GenerateOptions,
+  scan?: ScanResult,
 ): OutputFile[] {
   const seen = new Map<string, string>()
+  // Verified agent setup first — it wins path conflicts (e.g. AGENTS.md)
+  // because it is built from the user's real package.json, not templates.
+  if (scan) {
+    for (const file of generateAgentSetup(scan, tools, projectName)) {
+      seen.set(file.path, file.content)
+    }
+  }
   for (const assistant of assistants) {
     for (const file of assistant.generate(tools, projectName, options)) {
       if (!seen.has(file.path)) {
@@ -37,8 +47,9 @@ export async function generateContextKit(
   assistants: Assistant[],
   projectName: string,
   options?: GenerateOptions,
+  scan?: ScanResult,
 ): Promise<GenerateResult> {
-  const files = mergeFiles(tools, assistants, projectName, options)
+  const files = mergeFiles(tools, assistants, projectName, options, scan)
 
   const zip = new JSZip()
   for (const file of files) {
