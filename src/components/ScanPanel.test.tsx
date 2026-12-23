@@ -13,7 +13,7 @@ describe('ScanPanel', () => {
   it('scans package.json, shows doctor score, and applies detected stack', () => {
     const onApply = vi.fn()
     render(<ScanPanel onApply={onApply} />)
-    fireEvent.change(screen.getByLabelText('package.json'), { target: { value: PKG } })
+    fireEvent.change(screen.getByLabelText(/manifest/i), { target: { value: PKG } })
     fireEvent.click(screen.getByRole('button', { name: /scan \+ run doctor/i }))
     expect(screen.getByText(/doctor score/i)).toBeInTheDocument()
     expect(screen.getAllByText(/Next\.js 15/).length).toBeGreaterThan(0)
@@ -28,8 +28,8 @@ describe('ScanPanel', () => {
 
   it('shows a helpful error for invalid JSON', () => {
     render(<ScanPanel onApply={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('package.json'), { target: { value: 'nope' } })
+    fireEvent.change(screen.getByLabelText(/manifest/i), { target: { value: 'nope' } })
     fireEvent.click(screen.getByRole('button', { name: /scan \+ run doctor/i }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/not valid JSON/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/not valid JSON|recognise/)
   })
 })

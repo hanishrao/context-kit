@@ -3,6 +3,7 @@ import type { Tool } from '../data/tools'
 import type { Assistant, GenerateOptions, OutputFile } from '../data/assistants'
 import type { ScanResult } from './scan'
 import { generateAgentSetup } from './scan'
+import { generateSkillFiles } from './skills'
 
 export type { GenerateOptions }
 
@@ -23,6 +24,7 @@ export function mergeFiles(
   projectName: string,
   options?: GenerateOptions,
   scan?: ScanResult,
+  skillIds?: string[],
 ): OutputFile[] {
   const seen = new Map<string, string>()
   // Verified agent setup first — it wins path conflicts (e.g. AGENTS.md)
@@ -30,6 +32,11 @@ export function mergeFiles(
   if (scan) {
     for (const file of generateAgentSetup(scan, tools, projectName)) {
       seen.set(file.path, file.content)
+    }
+    if (skillIds && skillIds.length > 0) {
+      for (const file of generateSkillFiles(scan, skillIds)) {
+        seen.set(file.path, file.content)
+      }
     }
   }
   for (const assistant of assistants) {
@@ -48,8 +55,9 @@ export async function generateContextKit(
   projectName: string,
   options?: GenerateOptions,
   scan?: ScanResult,
+  skillIds?: string[],
 ): Promise<GenerateResult> {
-  const files = mergeFiles(tools, assistants, projectName, options, scan)
+  const files = mergeFiles(tools, assistants, projectName, options, scan, skillIds)
 
   const zip = new JSZip()
   for (const file of files) {

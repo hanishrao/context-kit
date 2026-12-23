@@ -83,6 +83,7 @@ export default function App() {
   const [selectedVersions, setSelectedVersions] = useState<Record<string, string>>(initial.selectedVersions)
   const [customRules, setCustomRules] = useState(initial.customRules)
   const [scan, setScan] = useState<ScanResult | undefined>(undefined)
+  const [skillIds, setSkillIds] = useState<string[]>([])
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
 
   useEffect(() => {
@@ -116,6 +117,7 @@ export default function App() {
     setSelectedVersions({})
     setCustomRules('')
     setScan(undefined)
+    setSkillIds([])
   }
 
   return (
@@ -209,11 +211,12 @@ export default function App() {
         {/* Step content */}
         {step === 0 && (
           <ScanPanel
-            onApply={(tools, versions, name, result) => {
+            onApply={(tools, versions, name, result, skills) => {
               setSelectedTools(tools)
               setSelectedVersions(versions)
               setProjectName(name)
               setScan(result)
+              setSkillIds(skills)
             }}
           />
         )}
@@ -238,6 +241,7 @@ export default function App() {
             selectedVersions={selectedVersions}
             customRules={customRules}
             scan={scan}
+            skillIds={skillIds}
           />
         )}
 

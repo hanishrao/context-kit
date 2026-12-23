@@ -62,9 +62,9 @@ export function compareProof(scan: ScanResult, existingContext: string, generate
 
   // 2. Correct major versions for detected tools (and no stale ones)
   for (const d of scan.detected.filter(d => d.major)) {
-    const tool = TOOLS.find(t => t.id === d.toolId)
-    if (!tool) continue
-    const nameRe = tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const toolName = TOOLS.find(t => t.id === d.toolId)?.name ?? d.name
+    if (!toolName) continue
+    const nameRe = toolName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const correct = new RegExp(`${nameRe}\\s*v?${d.major}\\b`, 'i')
     const anyVersion = new RegExp(`${nameRe}\\s*v?(\\d+)`, 'i')
     const verdict = (text: string) => {
@@ -75,10 +75,10 @@ export function compareProof(scan: ScanResult, existingContext: string, generate
     }
     checks.push({
       id: `version-${d.toolId}`,
-      task: `Write ${tool.name} ${d.major}-era code (not an older version)`,
+      task: `Write ${toolName} ${d.major}-era code (not an older version)`,
       before: verdict(before),
       after: verdict(after),
-      truth: `${tool.name} ${d.major} (${d.via}@${d.range})`,
+      truth: `${toolName} ${d.major} (${d.via}@${d.range})`,
     })
   }
 

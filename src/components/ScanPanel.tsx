@@ -3,12 +3,14 @@ import { ScanSearch, Stethoscope, CheckCircle2, AlertTriangle, Info, XCircle } f
 import type { Tool } from '../data/tools'
 import { TOOLS } from '../data/tools'
 import type { ScanResult, DoctorFinding } from '../lib/scan'
-import { parsePackageJson, runDoctor, doctorScore, generateAgentSetup } from '../lib/scan'
+import { parseManifest, runDoctor, doctorScore, generateAgentSetup } from '../lib/scan'
 import type { ProofResult } from '../lib/proof'
 import { compareProof } from '../lib/proof'
+import type { SkillRecommendation } from '../lib/skills'
+import { recommendSkills, skillConflicts } from '../lib/skills'
 
 interface Props {
-  onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult) => void
+  onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult, skillIds: string[]) => void
 }
 
 const SEVERITY_ICON = {
@@ -25,6 +27,8 @@ export default function ScanPanel({ onApply }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [applied, setApplied] = useState(false)
   const [proof, setProof] = useState<ProofResult | null>(null)
+  const [recommendations, setRecommendations] = useState<SkillRecommendation[]>([])
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([])
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
 
@@ -32,16 +36,21 @@ export default function ScanPanel({ onApply }: Props) {
     setError(null)
     setApplied(false)
     try {
-      const result = parsePackageJson(pkgText)
+      const result = parseManifest(pkgText)
       setScan(result)
       setFindings(runDoctor(result, contextText))
       const tools = TOOLS.filter(t => result.detected.some(d => d.toolId === t.id))
       const generated = generateAgentSetup(result, tools, result.projectName)[0]?.content ?? ''
       setProof(compareProof(result, contextText, generated))
+      const recs = recommendSkills(result, runDoctor(result, contextText))
+      setRecommendations(recs)
+      setSelectedSkills(recs.slice(0, 3).map(r => r.skill.id))
     } catch (err) {
       setScan(null)
       setFindings([])
       setProof(null)
+      setRecommendations([])
+      setSelectedSkills([])
       setError(err instanceof Error ? err.message : 'Could not parse package.json')
     }
   }
@@ -54,7 +63,7 @@ export default function ScanPanel({ onApply }: Props) {
       const tool = TOOLS.find(t => t.id === d.toolId)
       if (tool?.versions?.includes(d.major)) versions[d.toolId] = d.major
     }
-    onApply(tools, versions, scan.projectName, scan)
+    onApply(tools, versions, scan.projectName, scan, selectedSkills)
     setApplied(true)
   }
 
@@ -68,19 +77,19 @@ export default function ScanPanel({ onApply }: Props) {
         Scan your repo — don&apos;t pick from a list
       </h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
-        Paste your <code className="text-violet-600 dark:text-violet-400">package.json</code>. We detect your stack
+        Paste your manifest — <code className="text-violet-600 dark:text-violet-400">package.json</code>, pyproject.toml, requirements.txt, go.mod, or Cargo.toml. We detect your stack
         with exact versions, run doctor checks, and generate a verified{' '}
         <code className="text-violet-600 dark:text-violet-400">AGENTS.md</code> + manifest using only commands that
-        actually exist in your scripts. Nothing leaves your browser.
+        actually declared in your manifest. Nothing leaves your browser.
       </p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <div>
-          <label htmlFor="scan-package-json" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            package.json
+          <label htmlFor="scan-manifest" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Manifest (package.json / pyproject.toml / go.mod / Cargo.toml)
           </label>
           <textarea
-            id="scan-package-json"
+            id="scan-manifest"
             value={pkgText}
             onChange={e => setPkgText(e.target.value)}
             rows={7}
@@ -139,7 +148,7 @@ export default function ScanPanel({ onApply }: Props) {
                   key={d.toolId}
                   className="px-2.5 py-1 rounded-full text-sm bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300"
                 >
-                  {tool?.emoji} {tool?.name} {d.major}
+                  {tool?.emoji ?? '🧩'} {tool?.name ?? d.name ?? d.toolId} {d.major}
                 </span>
               )
             })}
@@ -175,7 +184,7 @@ export default function ScanPanel({ onApply }: Props) {
                 Before / after proof — agent readiness {proof.beforeScore}% → {proof.afterScore}%
               </p>
               <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-1">
-                Day-one agent tasks checked against your package.json as ground truth.
+                Day-one agent tasks checked against your manifest as ground truth.
                 {proof.hadExisting
                   ? ' Before = your pasted context file.'
                   : ' Before = no context file (agent guesses).'}{' '}
@@ -207,6 +216,58 @@ export default function ScanPanel({ onApply }: Props) {
             </div>
           )}
 
+
+          {recommendations.length > 0 && (
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl">
+              <p className="text-sm font-bold text-zinc-900 dark:text-white">Vetted skills shortlist</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-1">
+                First-party, human-written skills — no crawled marketplace code. Every skill declares its
+                permissions; none bundle scripts, need network, or ask for secrets. Customised with your
+                versions and commands, installed as .claude/skills/&lt;name&gt;/SKILL.md.
+              </p>
+              <ul className="mt-3 space-y-2.5">
+                {recommendations.map(({ skill, why }) => (
+                  <li key={skill.id}>
+                    <label className="flex gap-2.5 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedSkills.includes(skill.id)}
+                        onChange={e =>
+                          setSelectedSkills(prev =>
+                            e.target.checked ? [...prev, skill.id] : prev.filter(id => id !== skill.id),
+                          )
+                        }
+                        className="mt-1 accent-violet-600"
+                        aria-label={`Include ${skill.name} skill`}
+                      />
+                      <span>
+                        <span className="font-medium text-zinc-800 dark:text-zinc-200">{skill.name}</span>
+                        <span className="text-zinc-500 dark:text-zinc-500">
+                          {' '}· ~{skill.tokenEstimate} tokens · {skill.permissions.join(', ')}
+                        </span>
+                        <span className="block text-zinc-600 dark:text-zinc-400">{skill.description}</span>
+                        <span className="block text-xs text-violet-600 dark:text-violet-400">Why: {why.join('; ')}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {skillConflicts(selectedSkills).map(([a, b]) => (
+                <p key={`${a}-${b}`} className="text-xs text-amber-600 dark:text-amber-400 mt-2" role="alert">
+                  ⚠️ {a} and {b} overlap — picking both wastes tokens; keep one.
+                </p>
+              ))}
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-2">
+                Selected: {selectedSkills.length} skill{selectedSkills.length !== 1 ? 's' : ''} · ~
+                {recommendations
+                  .filter(r => selectedSkills.includes(r.skill.id))
+                  .reduce((sum, r) => sum + r.skill.tokenEstimate, 0)
+                  .toLocaleString()}{' '}
+                tokens when loaded. Fewer, sharper skills beat a pile of generic ones.
+              </p>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleApply}
@@ -217,7 +278,7 @@ export default function ScanPanel({ onApply }: Props) {
           </button>
           <p className="text-xs text-zinc-500 dark:text-zinc-500">
             Your zip will include AGENTS.md, .context-kit/manifest.json and scripts/verify-agent-context.mjs,
-            built only from commands that exist in your package.json.
+            built only from commands declared in your manifest.
           </p>
         </div>
       )}

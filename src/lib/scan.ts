@@ -10,8 +10,12 @@ import type { OutputFile } from '../data/assistants'
  * commands is Phase 2's before/after proof.)
  */
 
+export type Ecosystem = 'javascript' | 'python' | 'go' | 'rust'
+
 export interface DetectedTool {
   toolId: string
+  /** Display name when there is no context-kit tool pack (e.g. Django, Gin) */
+  name?: string
   /** Exact version range from package.json, e.g. "^15.1.0" */
   range: string
   /** Major version, e.g. "15" — matches Tool.versions entries */
@@ -22,8 +26,14 @@ export interface DetectedTool {
 
 export interface ScanResult {
   projectName: string
+  ecosystem: Ecosystem
+  manifestFile: string
   packageManager: string
   nodeEngine: string | null
+  /** Runtime pin label+value, e.g. "Python >=3.12" / "Go 1.22" / "Rust edition 2021" */
+  runtime: string | null
+  /** Pre-derived verified commands for non-JS ecosystems */
+  commands?: { label: string; command: string; script: string }[]
   scripts: Record<string, string>
   dependencies: Record<string, string>
   detected: DetectedTool[]
@@ -139,8 +149,11 @@ export function parsePackageJson(text: string): ScanResult {
 
   return {
     projectName: typeof pkg.name === 'string' && pkg.name ? pkg.name : 'my-project',
+    ecosystem: 'javascript',
+    manifestFile: 'package.json',
     packageManager,
     nodeEngine,
+    runtime: nodeEngine ? `Node ${nodeEngine}` : null,
     scripts,
     dependencies,
     detected: [...detectedByTool.values()],
@@ -150,6 +163,7 @@ export function parsePackageJson(text: string): ScanResult {
 
 /** Commands we can honestly recommend: only scripts that exist. */
 export function verifiedCommands(scan: ScanResult): { label: string; command: string; script: string }[] {
+  if (scan.commands) return scan.commands
   const pm = scan.packageManager
   const run = (s: string) => (pm === 'npm' ? `npm run ${s}` : `${pm} ${s}`)
   const wanted: [string, string[]][] = [
@@ -177,14 +191,18 @@ const PLACEHOLDER_TEST = /no test specified|echo ["']?error/i
 
 export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding[] {
   const findings: DoctorFinding[] = []
-  const has = (...names: string[]) => names.some(n => n in scan.scripts)
+  const commandLabels = new Set(verifiedCommands(scan).map(c => c.label))
+  const has = (...names: string[]) =>
+    scan.ecosystem === 'javascript'
+      ? names.some(n => n in scan.scripts)
+      : names.some(n => commandLabels.has(n))
 
   if (!has('test', 'test:run', 'test:unit')) {
     findings.push({
       severity: 'critical',
       title: 'No test command',
-      detail: 'package.json has no test script, so an agent cannot verify its own changes.',
-      fix: 'Add a test runner (Vitest/Jest) and a "test" script before trusting agent edits.',
+      detail: `${scan.manifestFile} declares no test command, so an agent cannot verify its own changes.`,
+      fix: scan.ecosystem === 'python' ? 'Add pytest and a test suite before trusting agent edits.' : 'Add a test runner and a test command before trusting agent edits.',
     })
   } else if (PLACEHOLDER_TEST.test(scan.scripts.test ?? '')) {
     findings.push({
@@ -198,8 +216,8 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
     findings.push({
       severity: 'warning',
       title: 'No lint command',
-      detail: 'No "lint" script — style/correctness issues from agents will slip through.',
-      fix: 'Add ESLint/Biome and a "lint" script.',
+      detail: 'No lint command detected — style/correctness issues from agents will slip through.',
+      fix: scan.ecosystem === 'python' ? 'Add ruff (lint + format) to your dev dependencies.' : scan.ecosystem === 'rust' ? 'Run cargo clippy in CI.' : 'Add a linter and a lint command.',
     })
   }
   if ('typescript' in scan.dependencies && !has('typecheck', 'type-check', 'check-types', 'tsc')) {
@@ -210,7 +228,7 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
       fix: 'Add "typecheck": "tsc --noEmit".',
     })
   }
-  if (!has('build')) {
+  if (scan.ecosystem !== 'python' && !has('build')) {
     findings.push({
       severity: 'warning',
       title: 'No build command',
@@ -218,12 +236,12 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
       fix: 'Add a "build" script.',
     })
   }
-  if (!scan.nodeEngine) {
+  if (!scan.runtime) {
     findings.push({
       severity: 'info',
-      title: 'Node version not pinned',
-      detail: 'No engines.node in package.json; agents and CI may run different Node versions.',
-      fix: 'Add "engines": { "node": ">=20" } (or your version) and an .nvmrc.',
+      title: 'Runtime version not pinned',
+      detail: `No runtime version declared in ${scan.manifestFile}; agents and CI may run different versions.`,
+      fix: 'Pin the runtime version in your manifest (engines / requires-python / go directive / rust-version).',
     })
   }
   if (scan.detected.length === 0) {
@@ -254,7 +272,7 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
         fix: 'Cut to under ~150 lines: commands, boundaries, and only rules the model would not guess.',
       })
     }
-    if (!/npm|pnpm|yarn|bun|make|cargo|pytest/.test(ctx)) {
+    if (!/npm|pnpm|yarn|bun|make|cargo|pytest|go test|ruff|mypy/.test(ctx)) {
       findings.push({
         severity: 'warning',
         title: 'Existing context has no commands',
@@ -264,16 +282,16 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
     }
     // Stale version mentions: "Next.js 14" / "next v14" vs detected major.
     for (const d of scan.detected) {
-      const tool = TOOLS.find(t => t.id === d.toolId)
-      if (!tool || !d.major) continue
-      const re = new RegExp(`${tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i')
+      const toolName = TOOLS.find(t => t.id === d.toolId)?.name ?? d.name
+      if (!toolName || !d.major) continue
+      const re = new RegExp(`${toolName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i')
       const m = ctx.match(re)
       if (m?.[1] && m[1] !== d.major) {
         findings.push({
           severity: 'critical',
-          title: `Stale ${tool.name} version in existing context`,
-          detail: `Context says ${tool.name} ${m[1]}, package.json has ${d.via}@${d.range}. Agents will write ${m[1]}-era code.`,
-          fix: `Update the context to ${tool.name} ${d.major}, or regenerate it here.`,
+          title: `Stale ${toolName} version in existing context`,
+          detail: `Context says ${toolName} ${m[1]}, ${scan.manifestFile} has ${d.via}@${d.range}. Agents will write ${m[1]}-era code.`,
+          fix: `Update the context to ${toolName} ${d.major}, or regenerate it here.`,
         })
       }
     }
@@ -306,6 +324,16 @@ function stackLines(scan: ScanResult, tools: Tool[]): string {
       ? `- **${t.name} ${d.major}** (\`${d.via}@${d.range}\`) — ${t.description}`
       : `- **${t.name}** — ${t.description}`
   })
+  for (const d of scan.detected) {
+    if (!tools.some(t => t.id === d.toolId)) {
+      lines.push(`- **${d.name ?? d.toolId} ${d.major}** (\`${d.via}@${d.range}\`)`)
+    }
+  }
+  for (const d of scan.detected) {
+    if (!tools.some(t => t.id === d.toolId)) {
+      lines.push(`- **${d.name ?? d.toolId} ${d.major}** (\`${d.via}@${d.range}\`)`)
+    }
+  }
   if (scan.unmapped.length > 0) {
     lines.push(`- Also present (no curated rules yet): ${scan.unmapped.map(u => `\`${u}@${scan.dependencies[u] ?? ''}\``).join(', ')}`)
   }
@@ -320,15 +348,15 @@ export function generateAgentSetup(scan: ScanResult, tools: Tool[], projectName:
 
   const agentsMd = `# ${projectName} — agent guide
 
-Generated by context-kit on ${today} from this repo's \`package.json\`.
-Every command below exists in \`package.json\` scripts — if one stops
+Generated by context-kit on ${today} from this repo's \`${scan.manifestFile}\`.
+Every command below is derived from \`${scan.manifestFile}\` — if one stops
 existing, \`node scripts/verify-agent-context.mjs\` will fail. Fix this
 file and \`.context-kit/manifest.json\` together.
 
 ## Stack (detected, with versions)
 
 ${stackLines(scan, tools)}
-${scan.nodeEngine ? `- Node: \`${scan.nodeEngine}\`\n` : ''}- Package manager: ${scan.packageManager}
+${scan.runtime ? `- Runtime: ${scan.runtime}\n` : ''}- Package manager: ${scan.packageManager}
 
 ## Verified commands
 
@@ -359,7 +387,10 @@ ${tools.map(t => `### ${t.name}\n${t.bestPractices.slice(0, 5).map(r => `- ${r}`
     project: projectName,
     generatedBy: 'context-kit',
     generatedAt: today,
-    source: 'package.json scan',
+    source: `${scan.manifestFile} scan`,
+    ecosystem: scan.ecosystem,
+    manifestFile: scan.manifestFile,
+    runtime: scan.runtime,
     packageManager: scan.packageManager,
     nodeEngine: scan.nodeEngine,
     stack: scan.detected.map(d => ({ tool: d.toolId, via: d.via, range: d.range, major: d.major })),
@@ -370,7 +401,22 @@ ${tools.map(t => `### ${t.name}\n${t.bestPractices.slice(0, 5).map(r => `- ${r}`
     verify: 'node scripts/verify-agent-context.mjs',
   }
 
-  const verifyScript = `// Fails when .context-kit/manifest.json drifts from package.json.
+  const verifyScript = scan.ecosystem !== 'javascript' ? `// Fails when .context-kit/manifest.json drifts from ${scan.manifestFile}.
+// Run: node scripts/verify-agent-context.mjs  (add it to CI)
+import { readFileSync } from 'node:fs'
+
+const manifest = JSON.parse(readFileSync('.context-kit/manifest.json', 'utf8'))
+const source = readFileSync(manifest.manifestFile, 'utf8')
+let failed = false
+for (const entry of manifest.stack ?? []) {
+  if (!source.includes(entry.via)) {
+    console.error('✗ stack entry ' + entry.tool + ' (' + entry.via + ') no longer in ' + manifest.manifestFile)
+    failed = true
+  }
+}
+if (failed) process.exit(1)
+console.log('✓ agent context manifest matches ' + manifest.manifestFile)
+` : `// Fails when .context-kit/manifest.json drifts from package.json.
 // Run: node scripts/verify-agent-context.mjs  (add it to CI)
 import { readFileSync } from 'node:fs'
 
@@ -405,4 +451,214 @@ console.log('✓ agent context manifest matches package.json')
     { path: '.context-kit/manifest.json', content: JSON.stringify(manifest, null, 2) + '\n' },
     { path: 'scripts/verify-agent-context.mjs', content: verifyScript },
   ]
+}
+
+// ─── Python / Go / Rust ──────────────────────────────────────────────────────
+// Same contract as package.json scanning: commands are derived only from
+// tools actually declared in the manifest (pytest present -> `pytest`;
+// standard toolchain commands for Go/Rust). No invented entrypoints.
+
+const PY_TO_TOOL: Record<string, [string, string]> = {
+  fastapi: ['fastapi', 'FastAPI'],
+  django: ['django', 'Django'],
+  flask: ['flask', 'Flask'],
+  sqlalchemy: ['sqlalchemy', 'SQLAlchemy'],
+  pytest: ['pytest', 'pytest'],
+  ruff: ['ruff', 'Ruff'],
+  mypy: ['mypy', 'mypy'],
+  pydantic: ['pydantic', 'Pydantic'],
+  celery: ['celery', 'Celery'],
+  redis: ['redis', 'Redis'],
+  psycopg: ['postgresql', 'PostgreSQL'],
+  'psycopg2-binary': ['postgresql', 'PostgreSQL'],
+  openai: ['openai', 'OpenAI'],
+  anthropic: ['anthropic', 'Anthropic'],
+  uvicorn: ['uvicorn', 'Uvicorn'],
+  pymongo: ['mongodb', 'MongoDB'],
+}
+
+function detectFrom(
+  dependencies: Record<string, string>,
+  map: Record<string, [string, string]>,
+): DetectedTool[] {
+  const byTool = new Map<string, DetectedTool>()
+  for (const [dep, range] of Object.entries(dependencies)) {
+    const hit = map[dep.toLowerCase()]
+    if (hit && !byTool.has(hit[0])) {
+      byTool.set(hit[0], { toolId: hit[0], name: hit[1], range, major: majorOf(range), via: dep })
+    }
+  }
+  return [...byTool.values()]
+}
+
+export function parsePythonManifest(text: string): ScanResult {
+  const isRequirements = !text.includes('[project]') && !text.includes('[tool.')
+  const dependencies: Record<string, string> = {}
+
+  if (isRequirements) {
+    for (const line of text.split('\n')) {
+      const m = line.trim().match(/^([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*([<>=!~].*)?$/)
+      if (m?.[1] && !line.trim().startsWith('#') && !line.trim().startsWith('-')) {
+        dependencies[m[1].toLowerCase()] = (m[2] ?? '').trim()
+      }
+    }
+  } else {
+    // pyproject.toml: dependency strings like "fastapi>=0.110" anywhere,
+    // plus poetry-style `fastapi = "^0.110"` lines.
+    for (const m of text.matchAll(/"([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*([<>=!~][^"]*)?"/g)) {
+      if (m[1]) dependencies[m[1].toLowerCase()] = (m[2] ?? '').trim()
+    }
+    for (const m of text.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*"([<>=!~^][^"]*)"/gm)) {
+      if (m[1] && m[1] !== 'name' && m[1] !== 'version') {
+        dependencies[m[1].toLowerCase()] = m[2] ?? ''
+      }
+    }
+    delete dependencies.python
+  }
+
+  const nameMatch = text.match(/\[project\][\s\S]*?^name\s*=\s*"([^"]+)"/m)
+    ?? text.match(/\[tool\.poetry\][\s\S]*?^name\s*=\s*"([^"]+)"/m)
+  const requiresPython = text.match(/requires-python\s*=\s*"([^"]+)"/)?.[1]
+    ?? text.match(/^python\s*=\s*"([^"]+)"/m)?.[1]
+  const packageManager = text.includes('[tool.uv]') || text.includes('uv.lock')
+    ? 'uv'
+    : text.includes('[tool.poetry]') ? 'poetry' : 'pip'
+
+  const has = (d: string) => d in dependencies
+  const commands: ScanResult['commands'] = [
+    {
+      label: 'install',
+      command: packageManager === 'uv' ? 'uv sync'
+        : packageManager === 'poetry' ? 'poetry install'
+        : isRequirements ? 'pip install -r requirements.txt' : 'pip install -e .',
+      script: '',
+    },
+  ]
+  if (has('pytest')) commands.push({ label: 'test', command: 'pytest', script: 'pytest' })
+  if (has('ruff')) {
+    commands.push({ label: 'lint', command: 'ruff check .', script: 'ruff' })
+    commands.push({ label: 'format', command: 'ruff format --check .', script: 'ruff' })
+  }
+  if (has('mypy')) commands.push({ label: 'typecheck', command: 'mypy .', script: 'mypy' })
+
+  return {
+    projectName: nameMatch?.[1] ?? 'my-project',
+    ecosystem: 'python',
+    manifestFile: isRequirements ? 'requirements.txt' : 'pyproject.toml',
+    packageManager,
+    nodeEngine: null,
+    runtime: requiresPython ? `Python ${requiresPython}` : null,
+    commands,
+    scripts: {},
+    dependencies,
+    detected: detectFrom(dependencies, PY_TO_TOOL),
+    unmapped: [],
+  }
+}
+
+const GO_TO_TOOL: Record<string, [string, string]> = {
+  'github.com/gin-gonic/gin': ['gin', 'Gin'],
+  'github.com/labstack/echo': ['echo', 'Echo'],
+  'github.com/gofiber/fiber': ['fiber', 'Fiber'],
+  'gorm.io/gorm': ['gorm', 'GORM'],
+  'github.com/jackc/pgx': ['postgresql', 'PostgreSQL'],
+  'github.com/redis/go-redis': ['redis', 'Redis'],
+  'github.com/sashabaranov/go-openai': ['openai', 'OpenAI'],
+}
+
+export function parseGoMod(text: string): ScanResult {
+  const moduleName = text.match(/^module\s+(\S+)/m)?.[1] ?? 'my-project'
+  const goVersion = text.match(/^go\s+(\d+\.\d+)/m)?.[1]
+  const dependencies: Record<string, string> = {}
+  for (const m of text.matchAll(/^\s*([\w.-]+\.[\w./-]+)\s+(v[\w.-]+)/gm)) {
+    if (m[1] && m[2]) dependencies[m[1]] = m[2]
+  }
+  const detected = detectFrom(dependencies, GO_TO_TOOL)
+  detected.unshift({
+    toolId: 'go', name: 'Go', range: goVersion ? `go ${goVersion}` : '',
+    major: goVersion?.split('.')[0] ?? '', via: 'go.mod',
+  })
+  return {
+    projectName: moduleName.split('/').pop() ?? moduleName,
+    ecosystem: 'go',
+    manifestFile: 'go.mod',
+    packageManager: 'go modules',
+    nodeEngine: null,
+    runtime: goVersion ? `Go ${goVersion}` : null,
+    commands: [
+      { label: 'install', command: 'go mod download', script: '' },
+      { label: 'build', command: 'go build ./...', script: 'build' },
+      { label: 'test', command: 'go test ./...', script: 'test' },
+      { label: 'lint', command: 'go vet ./...', script: 'vet' },
+      { label: 'format', command: 'gofmt -l .', script: 'gofmt' },
+    ],
+    scripts: {},
+    dependencies,
+    detected,
+    unmapped: [],
+  }
+}
+
+const RUST_TO_TOOL: Record<string, [string, string]> = {
+  axum: ['axum', 'Axum'],
+  'actix-web': ['actix-web', 'Actix Web'],
+  rocket: ['rocket', 'Rocket'],
+  tokio: ['tokio', 'Tokio'],
+  serde: ['serde', 'Serde'],
+  sqlx: ['sqlx', 'SQLx'],
+  diesel: ['diesel', 'Diesel'],
+  clap: ['clap', 'Clap'],
+  redis: ['redis', 'Redis'],
+  mongodb: ['mongodb', 'MongoDB'],
+}
+
+export function parseCargoToml(text: string): ScanResult {
+  const name = text.match(/\[package\][\s\S]*?^name\s*=\s*"([^"]+)"/m)?.[1] ?? 'my-project'
+  const edition = text.match(/^edition\s*=\s*"(\d+)"/m)?.[1]
+  const rustVersion = text.match(/^rust-version\s*=\s*"([^"]+)"/m)?.[1]
+  const dependencies: Record<string, string> = {}
+  const depsSection = text.match(/\[dependencies\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? ''
+  const devSection = text.match(/\[dev-dependencies\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? ''
+  for (const section of [depsSection, devSection]) {
+    for (const m of section.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]+)"|\{[^}]*version\s*=\s*"([^"]+)")/gm)) {
+      if (m[1]) dependencies[m[1].toLowerCase()] = m[2] ?? m[3] ?? ''
+    }
+  }
+  const detected = detectFrom(dependencies, RUST_TO_TOOL)
+  detected.unshift({
+    toolId: 'rust', name: 'Rust', range: edition ? `edition ${edition}` : '',
+    major: '', via: 'Cargo.toml',
+  })
+  return {
+    projectName: name,
+    ecosystem: 'rust',
+    manifestFile: 'Cargo.toml',
+    packageManager: 'cargo',
+    nodeEngine: null,
+    runtime: rustVersion ? `Rust >=${rustVersion}` : edition ? `Rust edition ${edition}` : null,
+    commands: [
+      { label: 'install', command: 'cargo fetch', script: '' },
+      { label: 'build', command: 'cargo build', script: 'build' },
+      { label: 'test', command: 'cargo test', script: 'test' },
+      { label: 'lint', command: 'cargo clippy -- -D warnings', script: 'clippy' },
+      { label: 'format', command: 'cargo fmt --check', script: 'fmt' },
+    ],
+    scripts: {},
+    dependencies,
+    detected,
+    unmapped: [],
+  }
+}
+
+/** Auto-detect the manifest type from pasted text and parse it. */
+export function parseManifest(text: string): ScanResult {
+  const trimmed = text.trim()
+  if (!trimmed) throw new Error('Paste a manifest first: package.json, pyproject.toml, requirements.txt, go.mod, or Cargo.toml.')
+  if (trimmed.startsWith('{')) return parsePackageJson(trimmed)
+  if (/^module\s+\S+/m.test(trimmed) && /^go\s+\d/m.test(trimmed)) return parseGoMod(trimmed)
+  if (trimmed.includes('[package]') && trimmed.includes('[dependencies]')) return parseCargoToml(trimmed)
+  if (trimmed.includes('[project]') || trimmed.includes('[tool.') || /^[A-Za-z0-9_.-]+\s*[<>=!~]/m.test(trimmed)) {
+    return parsePythonManifest(trimmed)
+  }
+  throw new Error('Could not recognise that manifest. Supported: package.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml.')
 }
