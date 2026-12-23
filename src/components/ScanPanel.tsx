@@ -3,7 +3,9 @@ import { ScanSearch, Stethoscope, CheckCircle2, AlertTriangle, Info, XCircle } f
 import type { Tool } from '../data/tools'
 import { TOOLS } from '../data/tools'
 import type { ScanResult, DoctorFinding } from '../lib/scan'
-import { parsePackageJson, runDoctor, doctorScore } from '../lib/scan'
+import { parsePackageJson, runDoctor, doctorScore, generateAgentSetup } from '../lib/scan'
+import type { ProofResult } from '../lib/proof'
+import { compareProof } from '../lib/proof'
 
 interface Props {
   onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult) => void
@@ -22,6 +24,7 @@ export default function ScanPanel({ onApply }: Props) {
   const [findings, setFindings] = useState<DoctorFinding[]>([])
   const [error, setError] = useState<string | null>(null)
   const [applied, setApplied] = useState(false)
+  const [proof, setProof] = useState<ProofResult | null>(null)
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
 
@@ -32,9 +35,13 @@ export default function ScanPanel({ onApply }: Props) {
       const result = parsePackageJson(pkgText)
       setScan(result)
       setFindings(runDoctor(result, contextText))
+      const tools = TOOLS.filter(t => result.detected.some(d => d.toolId === t.id))
+      const generated = generateAgentSetup(result, tools, result.projectName)[0]?.content ?? ''
+      setProof(compareProof(result, contextText, generated))
     } catch (err) {
       setScan(null)
       setFindings([])
+      setProof(null)
       setError(err instanceof Error ? err.message : 'Could not parse package.json')
     }
   }
@@ -159,6 +166,45 @@ export default function ScanPanel({ onApply }: Props) {
               <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               No doctor findings — your setup is in good shape.
             </p>
+          )}
+
+
+          {proof && (
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl">
+              <p className="text-sm font-bold text-zinc-900 dark:text-white">
+                Before / after proof — agent readiness {proof.beforeScore}% → {proof.afterScore}%
+              </p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-1">
+                Day-one agent tasks checked against your package.json as ground truth.
+                {proof.hadExisting
+                  ? ' Before = your pasted context file.'
+                  : ' Before = no context file (agent guesses).'}{' '}
+                After = the generated AGENTS.md. This is a deterministic check, not an LLM run.
+              </p>
+              <table className="w-full text-sm mt-3">
+                <thead>
+                  <tr className="text-left text-zinc-500 dark:text-zinc-400">
+                    <th className="py-1 pr-2 font-medium">Agent task</th>
+                    <th className="py-1 px-2 font-medium">Before</th>
+                    <th className="py-1 px-2 font-medium">After</th>
+                    <th className="py-1 pl-2 font-medium hidden md:table-cell">Ground truth</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {proof.checks.map(c => (
+                    <tr key={c.id} className="border-t border-zinc-200/70 dark:border-zinc-800/70">
+                      <td className="py-1.5 pr-2 text-zinc-700 dark:text-zinc-300">{c.task}</td>
+                      <td className="py-1.5 px-2">{c.before ? '✅' : '❌'}</td>
+                      <td className="py-1.5 px-2">{c.after ? '✅' : '❌'}</td>
+                      <td className="py-1.5 pl-2 text-zinc-500 dark:text-zinc-500 font-mono text-xs hidden md:table-cell">{c.truth}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-2">
+                Context size: ~{proof.beforeTokens.toLocaleString()} tokens before → ~{proof.afterTokens.toLocaleString()} after, loaded every session.
+              </p>
+            </div>
           )}
 
           <button

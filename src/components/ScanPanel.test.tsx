@@ -16,7 +16,8 @@ describe('ScanPanel', () => {
     fireEvent.change(screen.getByLabelText('package.json'), { target: { value: PKG } })
     fireEvent.click(screen.getByRole('button', { name: /scan \+ run doctor/i }))
     expect(screen.getByText(/doctor score/i)).toBeInTheDocument()
-    expect(screen.getByText(/Next\.js 15/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Next\.js 15/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/before \/ after proof/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /use detected stack/i }))
     expect(onApply).toHaveBeenCalledTimes(1)
     const [tools, versions, name] = onApply.mock.calls[0] as [{ id: string }[], Record<string, string>, string]
