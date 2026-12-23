@@ -1,13 +1,38 @@
 {
-  "name": "context-kit",
-  "version": "0.1.0",
-  "description": "Generate AI context for your dev stack \u2014 works with any LLM or coding assistant",
-  "private": true,
+  "name": "contextkit",
+  "version": "1.0.0",
+  "description": "Agent Setup Doctor for Claude Code, Cursor and Codex: scan your repo, doctor your AGENTS.md/CLAUDE.md, generate a verified setup, keep it correct in CI",
+  "homepage": "https://ck.collectiveai.tools",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanishrao/context-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hanishrao/context-kit/issues"
+  },
+  "author": "Hanish Rao",
   "license": "AGPL-3.0-only",
+  "keywords": [
+    "claude-code",
+    "cursor",
+    "codex",
+    "agents-md",
+    "ai-agents",
+    "context-engineering",
+    "developer-tools",
+    "cli"
+  ],
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=18"
   },
+  "bin": {
+    "contextkit": "scripts/context-kit.mjs",
+    "context-kit": "scripts/context-kit.mjs"
+  },
+  "files": [
+    "scripts/context-kit.mjs"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -16,15 +41,9 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src",
-    "prepare": "husky",
+    "prepare": "husky || true",
     "verify:agent": "node scripts/verify-agent-context.mjs",
     "doctor": "node scripts/context-kit.mjs doctor"
-  },
-  "dependencies": {
-    "jszip": "^3.10.1",
-    "lucide-react": "^0.469.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
   },
   "lint-staged": {
     "src/**/*.{ts,tsx}": [
@@ -47,14 +66,18 @@
     "happy-dom": "^17.6.1",
     "husky": "^9.1.7",
     "jsdom": "^29.0.1",
+    "jszip": "^3.10.1",
     "lint-staged": "^16.4.0",
+    "lucide-react": "^0.469.0",
     "postcss": "^8.4.49",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
     "vitest": "^4.1.0"
   },
-  "bin": {
-    "context-kit": "scripts/context-kit.mjs"
+  "publishConfig": {
+    "access": "public"
   }
 }

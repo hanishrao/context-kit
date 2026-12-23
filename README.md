@@ -58,11 +58,11 @@ Every skill declares its **permissions and token cost**; none bundle scripts, ne
 ### 6. Stay correct — CLI + GitHub Action
 
 ```bash
-node scripts/context-kit.mjs scan              # stack + verified commands
-node scripts/context-kit.mjs doctor            # score /100 (exit 1 on critical)
-node scripts/context-kit.mjs generate --write  # AGENTS.md + .context-kit/manifest.json
-node scripts/context-kit.mjs check             # drift check for CI (exit 1 when stale)
-node scripts/context-kit.mjs proof             # before/after agent readiness
+npx contextkit scan              # stack + verified commands
+npx contextkit doctor            # score /100 (exit 1 on critical)
+npx contextkit generate --write  # AGENTS.md + .context-kit/manifest.json
+npx contextkit check             # drift check for CI (exit 1 when stale)
+npx contextkit proof             # before/after agent readiness
 ```
 
 Zero dependencies, Node ≥ 18, `--dir` / `--json` supported. Or add the Action and context can never silently go stale:
@@ -88,7 +88,6 @@ No manifest handy, or starting a new project? Pick tools + assistant manually an
 - Scanning reads your manifest only — not folder structure, lockfiles, or GitHub URLs (yet).
 - Java / PHP / Ruby / mobile and monorepos aren't supported yet.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
-- The CLI isn't on npm yet — run it from a clone.
 
 ## Development
 
