@@ -86,6 +86,7 @@ describe('generateAgentSetup', () => {
       'AGENTS.md',
       '.context-kit/manifest.json',
       'scripts/verify-agent-context.mjs',
+      '.github/workflows/context-kit-drift.yml',
     ])
     const agents = files[0]!.content
     expect(agents).toContain('Next.js 15')

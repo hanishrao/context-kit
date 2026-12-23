@@ -446,10 +446,23 @@ if (failed) process.exit(1)
 console.log('✓ agent context manifest matches package.json')
 `
 
+  const driftWorkflow = `# Fails CI when AGENTS.md / .context-kit/manifest.json drift from ${scan.manifestFile}.
+# Fix: regenerate at https://ck.collectiveai.tools (or context-kit generate --write) and commit.
+name: Agent context drift
+on: [push, pull_request]
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hanishrao/context-kit@main
+`
+
   return [
     { path: 'AGENTS.md', content: agentsMd },
     { path: '.context-kit/manifest.json', content: JSON.stringify(manifest, null, 2) + '\n' },
     { path: 'scripts/verify-agent-context.mjs', content: verifyScript },
+    { path: '.github/workflows/context-kit-drift.yml', content: driftWorkflow },
   ]
 }
 
