@@ -1,5 +1,5 @@
 {
-  "name": "contextkit",
+  "name": "context-kit-cli",
   "version": "1.0.0",
   "description": "Agent Setup Doctor for Claude Code, Cursor and Codex: scan your repo, doctor your AGENTS.md/CLAUDE.md, generate a verified setup, keep it correct in CI",
   "homepage": "https://ck.collectiveai.tools",
@@ -27,6 +27,7 @@
     "node": ">=18"
   },
   "bin": {
+    "context-kit-cli": "scripts/context-kit.mjs",
     "contextkit": "scripts/context-kit.mjs",
     "context-kit": "scripts/context-kit.mjs"
   },
