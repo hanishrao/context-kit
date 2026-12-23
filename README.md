@@ -5,6 +5,7 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Ko-fi](https://img.shields.io/badge/support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/hanish)
 [![Live](https://img.shields.io/badge/try%20it-live-7c3aed)](https://ck.collectiveai.tools)
+[![npm](https://img.shields.io/npm/v/@raohanish/contextkit?logo=npm&color=cb3837)](https://www.npmjs.com/package/@raohanish/contextkit)
 
 <a href="https://collectiveai.tools/tools/6b2bcdeef7902dec147c82d3?utm_source=badge" target="_blank" rel="noopener"><img src="https://collectiveai.tools/api/badge/6b2bcdeef7902dec147c82d3.svg" alt="Featured on Collective AI Tools" width="220" height="56"></a>
 
