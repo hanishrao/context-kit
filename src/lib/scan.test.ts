@@ -70,6 +70,24 @@ describe('runDoctor', () => {
     expect(runDoctor(scan, bloated).some(f => f.title.includes('bloated'))).toBe(true)
   })
 
+  it('flags stale script mentions renamed/removed from package.json', () => {
+    const scan = parsePackageJson(NEXT_SAAS)
+    const ctx = '# Guide\nRun `npm run test:unit` then `pnpm verify-all`. Install with npm install, check npm audit.\n'
+    const findings = runDoctor(scan, ctx)
+    const stale = findings.filter(f => f.title.startsWith('Stale command'))
+    // test:unit + verify-all flagged (if absent); builtins npm install/audit never flagged
+    for (const f of stale) {
+      expect(f.title).not.toContain('install')
+      expect(f.title).not.toContain('audit')
+    }
+    const scripts = JSON.parse(NEXT_SAAS).scripts ?? {}
+    if (!('test:unit' in scripts)) expect(stale.some(f => f.title.includes('test:unit'))).toBe(true)
+    if (!('verify-all' in scripts)) expect(stale.some(f => f.title.includes('verify-all'))).toBe(true)
+    // existing scripts are not flagged
+    const okCtx = Object.keys(scripts).map(s => `npm run ${s}`).join('\n')
+    expect(runDoctor(scan, okCtx).some(f => f.title.startsWith('Stale command'))).toBe(false)
+  })
+
   it('clean project scores high', () => {
     const scan = parsePackageJson(NEXT_SAAS)
     // only warnings: TS without typecheck + unmapped stripe info

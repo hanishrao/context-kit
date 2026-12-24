@@ -151,6 +151,18 @@ function doctor(scan, existingContext) {
   const ctx = (existingContext || '').trim()
   if (ctx) {
     if (ctx.split('\n').length > 200 || ctx.length > 8000) add('warning', 'Existing context is bloated', `${ctx.split('\n').length} lines.`, 'Cut to under ~150 lines.')
+    if (scan.ecosystem === 'javascript') {
+      const BUILTIN = new Set(['install','ci','add','remove','update','audit','init','exec','dlx','create','publish','link','outdated','why','info','view','pack','version','help','run','test','start','restart','stop'])
+      const mentioned = new Set()
+      for (const m of ctx.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([A-Za-z0-9][\w:./-]*)/g)) {
+        const name = m[1].replace(/[.,;)\]]+$/, '')
+        if (!BUILTIN.has(name)) mentioned.add(name)
+      }
+      for (const m of ctx.matchAll(/\bnpm\s+(test|start)\b/g)) mentioned.add(m[1])
+      for (const name of mentioned) {
+        if (!(name in scan.scripts)) add('critical', `Stale command in existing context: ${name}`, `Context tells the agent to run "${name}", but package.json has no "${name}" script (renamed or removed?).`, 'Update the context to a script that exists, or regenerate: context-kit generate --write')
+      }
+    }
     for (const d of scan.detected) {
       if (!d.major) continue
       const m = ctx.match(new RegExp(`${d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?(\\d+)`, 'i'))

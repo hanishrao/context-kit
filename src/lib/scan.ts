@@ -280,6 +280,29 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
         fix: 'Add the verified commands from this scan.',
       })
     }
+    // Stale script mentions: context tells the agent to run a script that
+    // no longer exists in package.json (renamed/removed scripts bite more
+    // often than stale versions). Built-in package-manager verbs ignored.
+    if (scan.ecosystem === 'javascript') {
+      const BUILTIN = new Set(['install','ci','add','remove','update','audit','init','exec','dlx','create','publish','link','outdated','why','info','view','pack','version','help','run','test','start','restart','stop'])
+      const mentioned = new Set<string>()
+      for (const m of ctx.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([A-Za-z0-9][\w:./-]*)/g)) {
+        const name = (m[1] ?? '').replace(/[.,;)\)\]]+$/, '')
+        if (!BUILTIN.has(name)) mentioned.add(name)
+      }
+      // npm test / npm start shorthand map to scripts of the same name
+      for (const m of ctx.matchAll(/\bnpm\s+(test|start)\b/g)) if (m[1]) mentioned.add(m[1])
+      for (const name of mentioned) {
+        if (!(name in scan.scripts)) {
+          findings.push({
+            severity: 'critical',
+            title: `Stale command in existing context: ${name}`,
+            detail: `Context tells the agent to run "${name}", but package.json has no "${name}" script (renamed or removed?). The agent will fail or improvise.`,
+            fix: `Update the context to a script that exists (${Object.keys(scan.scripts).slice(0, 6).join(', ')}${Object.keys(scan.scripts).length > 6 ? ', …' : ''}), or regenerate it here.`,
+          })
+        }
+      }
+    }
     // Stale version mentions: "Next.js 14" / "next v14" vs detected major.
     for (const d of scan.detected) {
       const toolName = TOOLS.find(t => t.id === d.toolId)?.name ?? d.name
