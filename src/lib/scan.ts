@@ -41,6 +41,8 @@ export interface ScanResult {
   detected: DetectedTool[]
   /** Dependencies we recognise as notable but have no tool pack for yet */
   unmapped: string[]
+  /** Top-level folder map (CLI + GitHub scan), e.g. ['src/', 'src/components/'] */
+  structure?: string[]
 }
 
 export interface DoctorFinding {
@@ -458,7 +460,7 @@ file and \`.context-kit/manifest.json\` together.
 ${stackLines(scan, tools)}
 ${scan.runtime ? `- Runtime: ${scan.runtime}\n` : ''}- Package manager: ${scan.packageManager}
 
-## Verified commands
+${scan.structure && scan.structure.length > 0 ? `## Repo map (folders)\n\n\`\`\`text\n${scan.structure.join('\n')}\n\`\`\`\n\n` : ''}## Verified commands
 
 Run these exactly; do not guess alternatives.
 

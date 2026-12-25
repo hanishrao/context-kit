@@ -21,6 +21,7 @@ export interface FetchedRepo {
   candidates: string[]
   lockfileFile: string | null
   lockfileText: string
+  structure: string[]
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.next', 'target', '__pycache__'])
@@ -107,7 +108,7 @@ export async function fetchRepo(
           }
         }
       }
-      return { ref, path: dir, manifestFile, manifestText, contextFile, contextText, candidates: [], lockfileFile, lockfileText }
+      return { ref, path: dir, manifestFile, manifestText, contextFile, contextText, candidates: [], lockfileFile, lockfileText, structure: [] }
     }
     return null
   }
@@ -123,6 +124,15 @@ export async function fetchRepo(
         if (res.ok) {
           const data = (await res.json()) as { tree?: { path: string; type: string }[] }
           const all = manifestPathsFromTree((data.tree ?? []).filter(t => t.type === 'blob').map(t => t.path))
+          const dirs = new Set<string>()
+          for (const t of data.tree ?? []) {
+            const parts = t.path.split('/')
+            if (parts.length > 1 && !SKIP_DIRS.has(parts[0] ?? '') && !(parts[0] ?? '').startsWith('.')) {
+              dirs.add(`${parts[0]}/`)
+              if (parts.length > 2 && !SKIP_DIRS.has(parts[1] ?? '')) dirs.add(`${parts[0]}/${parts[1]}/`)
+            }
+          }
+          direct.structure = [...dirs].sort().slice(0, 30)
           direct.candidates = all.filter(
             p => p !== (direct.path ? `${direct.path}/${direct.manifestFile}` : direct.manifestFile),
           )

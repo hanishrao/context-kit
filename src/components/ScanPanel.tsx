@@ -61,12 +61,13 @@ export default function ScanPanel({ onApply }: Props) {
     [scan, contextText],
   )
 
-  function runScan(manifestText: string, ctxText: string, lockfileText = '', lockfileFile: string | null = null) {
+  function runScan(manifestText: string, ctxText: string, lockfileText = '', lockfileFile: string | null = null, structure: string[] = []) {
     setError(null)
     setApplied(false)
     try {
       const parsed = parseManifest(manifestText)
-      const result = lockfileFile && lockfileText ? applyLockfile(parsed, lockfileText, lockfileFile) : parsed
+      const withLock = lockfileFile && lockfileText ? applyLockfile(parsed, lockfileText, lockfileFile) : parsed
+      const result = structure.length ? { ...withLock, structure } : withLock
       setScan(result)
       setFindings(runDoctor(result, ctxText))
       const tools = TOOLS.filter(t => result.detected.some(d => d.toolId === t.id))
@@ -110,7 +111,7 @@ export default function ScanPanel({ onApply }: Props) {
       const url = new URL(window.location.href)
       url.searchParams.set('repo', `${ref.owner}/${ref.repo}`)
       window.history.replaceState(null, '', url)
-      runScan(fetched.manifestText, fetched.contextText, fetched.lockfileText, fetched.lockfileFile)
+      runScan(fetched.manifestText, fetched.contextText, fetched.lockfileText, fetched.lockfileFile, fetched.structure)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not fetch that repo')
     } finally {

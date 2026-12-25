@@ -110,13 +110,30 @@ function lockfileVersions(dir) {
   return null
 }
 
+/** Top-level folder map, depth 2, junk/hidden dirs skipped, capped. */
+function folderStructure(dir) {
+  const out = []
+  const walk = (d, prefix, depth) => {
+    let entries = []
+    try { entries = readdirSync(d, { withFileTypes: true }) } catch { return }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!e.isDirectory() || SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue
+      out.push(`${prefix}${e.name}/`)
+      if (depth < 2 && out.length < 30) walk(join(d, e.name), `${prefix}${e.name}/`, depth + 1)
+      if (out.length >= 30) return
+    }
+  }
+  walk(dir, '', 1)
+  return out.slice(0, 30)
+}
+
 function scanDir(dir) {
   const manifestFile = MANIFESTS.find(f => existsSync(join(dir, f)))
   if (!manifestFile) {
     throw new Error(`No manifest found in ${dir} (looked for ${MANIFESTS.join(', ')})`)
   }
   const text = readFileSync(join(dir, manifestFile), 'utf8')
-  const base = { manifestFile, scripts: {}, dependencies: {}, detected: [], commands: [], runtime: null }
+  const base = { manifestFile, scripts: {}, dependencies: {}, detected: [], commands: [], runtime: null, structure: folderStructure(dir) }
 
   if (manifestFile === 'package.json') {
     const pkg = JSON.parse(text)
@@ -373,7 +390,7 @@ Every command below is derived from that manifest. If one stops being true,
 ${scan.detected.map(d => `- **${d.name} ${d.exact ?? d.major}** (\`${d.via}@${d.range}\`${d.exact ? `, installed ${d.exact}` : ''})`).join('\n') || '- (no known stack detected)'}
 ${scan.runtime ? `- Runtime: ${scan.runtime}\n` : ''}- Package manager: ${scan.packageManager}
 
-## Verified commands
+${scan.structure?.length ? `## Repo map (folders)\n\n\`\`\`text\n${scan.structure.join('\n')}\n\`\`\`\n\n` : ''}## Verified commands
 
 \`\`\`bash
 ${scan.commands.map(c => c.command.padEnd(32) + `# ${c.label}`).join('\n')}
@@ -395,7 +412,7 @@ A change is done when ${done.length ? done.map(c => `\`${c.command}\``).join(', 
     runtime: scan.runtime,
     stack: scan.detected.map(d => ({ tool: d.tool, via: d.via, range: d.range, major: d.major, ...(d.exact ? { exact: d.exact } : {}) })),
     commands: Object.fromEntries(scan.commands.map(c => [c.label, c.command])),
-    definitionOfDone: done.map(c => c.command),
+    definitionOfDone: done.map(c => c.command), structure: scan.structure ?? [],
   }
   return { agents, manifest }
 }
@@ -476,6 +493,7 @@ try {
       console.log(`${scan.project} (${scan.ecosystem}, ${scan.manifestFile})`)
       console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.exact ?? d.major}`).join(', ') || 'none detected'}${scan.lockfile ? ` (exact via ${scan.lockfile})` : ''}`)
       console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
+      if (scan.structure?.length) console.log(`Folders: ${scan.structure.slice(0, 12).join(' ')}${scan.structure.length > 12 ? ' …' : ''}`)
       const packages = findPackages(dir)
       if (packages.length > 1) {
         console.log(`Monorepo packages (${packages.length}):`)
