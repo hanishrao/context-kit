@@ -106,12 +106,15 @@ jobs:
 
 Upgrade Next 15 → 16 without updating `AGENTS.md` and CI fails with exactly what drifted and how to fix it. Full guide: [docs/cli-and-github-action.md](docs/cli-and-github-action.md).
 
+## VS Code extension
+Status-bar doctor score + Command Palette commands (Doctor, Fix-it preview/apply, Badge, Generate) in [`vscode/`](vscode/) — a thin wrapper over the same CLI, no duplicated logic. Marketplace publish pending; build locally with `cd vscode && npm install && npm run compile`.
+
 ## Also included: the original generator
 No manifest handy, or starting a new project? Pick tools + assistant manually and download config, per-tool skill files, pre-written ADRs, slash commands (`/plan`, `/adr`, `/architecture`, `/code-review`, `/build-fix`), and `.env.example` for Claude Code, Cursor, Windsurf, GitHub Copilot, Gemini CLI, or any LLM.
 
 ## Honest limitations
-- Scanning reads your root manifest only — not folder structure or lockfiles. GitHub URL scan works for public repos with a manifest at the root; private repos and monorepo subfolders use the paste flow or CLI.
-- Java / PHP / Ruby / mobile and monorepos aren't supported yet.
+- Scanning reads manifests only — not folder structure or lockfiles. Monorepos are supported (root + subfolder packages, web picker + CLI per-package doctor); private repos use the paste flow or CLI.
+- Java / PHP / Ruby / mobile aren't supported yet.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
 - Fix-it only applies unambiguous edits; anything it can't prove correct is skipped and reported.
 

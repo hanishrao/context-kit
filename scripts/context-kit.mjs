@@ -9,7 +9,7 @@
 //
 // Commands are derived only from tools declared in the repo manifest
 // (package.json / pyproject.toml / requirements.txt / go.mod / Cargo.toml).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
 const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml']
@@ -50,6 +50,25 @@ function detect(deps, map) {
     }
   }
   return [...out.values()]
+}
+
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.next', 'target', '__pycache__', 'coverage'])
+
+/** All package dirs (manifest at root or subfolders, depth <= 3) — monorepos. */
+function findPackages(root) {
+  const out = []
+  const walk = (dir, depth) => {
+    const manifest = MANIFESTS.find(f => existsSync(join(dir, f)))
+    if (manifest) out.push({ dir, manifest })
+    if (depth >= 3) return
+    let entries = []
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      if (e.isDirectory() && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(join(dir, e.name), depth + 1)
+    }
+  }
+  walk(root, 0)
+  return out.sort((a, b) => a.dir.length - b.dir.length || a.dir.localeCompare(b.dir))
 }
 
 function scanDir(dir) {
@@ -354,7 +373,9 @@ function proof(scan, existing, generated) {
 const [command, ...rest] = process.argv.slice(2)
 const flag = name => rest.includes(name)
 const dirArg = rest[rest.indexOf('--dir') + 1]
-const dir = resolve(flag('--dir') && dirArg ? dirArg : '.')
+const packageArg = rest[rest.indexOf('--package') + 1]
+const baseDir = resolve(flag('--dir') && dirArg ? dirArg : '.')
+const dir = flag('--package') && packageArg ? resolve(baseDir, packageArg) : baseDir
 const asJson = flag('--json')
 
 try {
@@ -372,7 +393,33 @@ try {
       console.log(`${scan.project} (${scan.ecosystem}, ${scan.manifestFile})`)
       console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.major}`).join(', ') || 'none detected'}`)
       console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
+      const packages = findPackages(dir)
+      if (packages.length > 1) {
+        console.log(`Monorepo packages (${packages.length}):`)
+        for (const pkg of packages) console.log(`  ${pkg.dir === dir ? '.' : pkg.dir.slice(dir.length + 1)} (${pkg.manifest})`)
+      }
     }
+  } else if (command === 'doctor' && !flag('--fix') && !flag('--badge') && !flag('--package') && findPackages(dir).length > 1) {
+    const packages = findPackages(dir)
+    const results = packages.map(pkg => {
+      const pkgScan = scanDir(pkg.dir)
+      const ctxPath = ['AGENTS.md', 'CLAUDE.md'].map(f => join(pkg.dir, f)).find(p => existsSync(p))
+        || ['AGENTS.md', 'CLAUDE.md'].map(f => join(dir, f)).find(p => existsSync(p))
+      const ctx = ctxPath ? readFileSync(ctxPath, 'utf8') : ''
+      const { findings, score } = doctor(pkgScan, ctx)
+      return { path: pkg.dir === dir ? '.' : pkg.dir.slice(dir.length + 1), manifest: pkg.manifest, score, findings }
+    })
+    if (asJson) console.log(JSON.stringify({ packages: results }, null, 2))
+    else {
+      console.log(`Monorepo: ${results.length} packages`)
+      for (const r of results) {
+        console.log(`\n${r.path} (${r.manifest}) — Doctor score: ${r.score}/100`)
+        for (const f of r.findings) console.log(`  ${f.severity === 'critical' ? '✗' : f.severity === 'warning' ? '⚠' : 'ℹ'} ${f.title}`)
+        if (!r.findings.length) console.log('  ✓ No findings.')
+      }
+      console.log('\nSingle package: doctor --package <path>')
+    }
+    process.exit(results.some(r => r.findings.some(f => f.severity === 'critical')) ? 1 : 0)
   } else if (command === 'doctor' && flag('--badge')) {
     const { score } = doctor(scan, existing)
     const svg = badgeSvg(score)
