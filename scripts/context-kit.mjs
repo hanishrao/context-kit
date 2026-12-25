@@ -2,7 +2,7 @@
 // context-kit CLI — zero dependencies, Node >= 18.
 //
 //   node scripts/context-kit.mjs scan      [--dir path] [--json]
-//   node scripts/context-kit.mjs doctor    [--dir path] [--json] [--fix [--write]]
+//   node scripts/context-kit.mjs doctor    [--dir path] [--json] [--fix [--write]] [--badge [--write]]
 //   node scripts/context-kit.mjs generate  [--dir path] [--write]
 //   node scripts/context-kit.mjs check     [--dir path]   (drift check, CI)
 //   node scripts/context-kit.mjs proof     [--dir path]
@@ -246,6 +246,19 @@ function printDiff(before, after) {
   })
 }
 
+function badgeSvg(score) {
+  const color = score >= 80 ? '#16a34a' : score >= 50 ? '#d97706' : '#dc2626'
+  const value = `${score}/100`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="138" height="20" role="img" aria-label="agent context: ${value}">
+  <title>agent context: ${value}</title>
+  <rect width="86" height="20" fill="#3f3f46"/>
+  <rect x="86" width="52" height="20" fill="${color}"/>
+  <text x="43" y="14" fill="#fff" font-family="Verdana,Geneva,sans-serif" font-size="11" text-anchor="middle">agent context</text>
+  <text x="112" y="14" fill="#fff" font-family="Verdana,Geneva,sans-serif" font-size="11" font-weight="bold" text-anchor="middle">${value}</text>
+</svg>
+`
+}
+
 function generateFiles(scan) {
   const today = new Date().toISOString().split('T')[0]
   const done = scan.commands.filter(c => ['lint', 'typecheck', 'test', 'build'].includes(c.label))
@@ -360,6 +373,17 @@ try {
       console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.major}`).join(', ') || 'none detected'}`)
       console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
     }
+  } else if (command === 'doctor' && flag('--badge')) {
+    const { score } = doctor(scan, existing)
+    const svg = badgeSvg(score)
+    if (flag('--write')) {
+      writeFileSync(join(dir, 'context-kit-badge.svg'), svg)
+      console.log(`Wrote context-kit-badge.svg (score ${score}/100)`)
+    } else {
+      console.log(svg)
+    }
+    console.log(`README markdown: [![Agent context score: ${score}/100](context-kit-badge.svg)](https://ck.collectiveai.tools)`)
+    process.exit(0)
   } else if (command === 'doctor' && flag('--fix')) {
     if (!existingPath) { console.error('context-kit: no AGENTS.md/CLAUDE.md to fix — run generate --write first'); process.exit(1) }
     const result = applyFixes(scan, existing)

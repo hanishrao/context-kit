@@ -1,6 +1,6 @@
 {
   "name": "@raohanish/contextkit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Agent Setup Doctor for Claude Code, Cursor and Codex: scan your repo, doctor your AGENTS.md/CLAUDE.md, generate a verified setup, keep it correct in CI",
   "homepage": "https://ck.collectiveai.tools",
   "repository": {
