@@ -10,6 +10,7 @@ import type { SkillRecommendation } from '../lib/skills'
 import { recommendSkills, skillConflicts } from '../lib/skills'
 import { applyFixes, diffLines } from '../lib/fixit'
 import { parseRepoRef, fetchRepo } from '../lib/github'
+import { badgeSvg, badgeMarkdown, reportCardSvg, shareText } from '../lib/badge'
 
 interface Props {
   onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult, skillIds: string[]) => void
@@ -36,8 +37,24 @@ export default function ScanPanel({ onApply }: Props) {
   const [repoBusy, setRepoBusy] = useState(false)
   const [repoNote, setRepoNote] = useState<string | null>(null)
   const [copiedShare, setCopiedShare] = useState(false)
+  const [copiedBadge, setCopiedBadge] = useState(false)
+  const [copiedPost, setCopiedPost] = useState(false)
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
+  const repoRef = useMemo(() => parseRepoRef(repoInput), [repoInput])
+  const repoSlug = repoRef ? `${repoRef.owner}/${repoRef.repo}` : undefined
+  const reportData = useMemo(
+    () =>
+      scan && score !== null
+        ? {
+            project: repoSlug ?? scan.projectName,
+            score,
+            findings,
+            stack: scan.detected.map(d => `${TOOLS.find(t => t.id === d.toolId)?.name ?? d.name ?? d.toolId} ${d.major}`),
+          }
+        : null,
+    [scan, score, findings, repoSlug],
+  )
   const fixit = useMemo(
     () => (scan && contextText.trim() ? applyFixes(scan, contextText) : null),
     [scan, contextText],
@@ -120,6 +137,15 @@ export default function ScanPanel({ onApply }: Props) {
     }
     onApply(tools, versions, scan.projectName, scan, selectedSkills)
     setApplied(true)
+  }
+
+  function downloadSvg(filename: string, svg: string) {
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   return (
@@ -418,6 +444,64 @@ export default function ScanPanel({ onApply }: Props) {
             </div>
           )}
 
+
+          {reportData && (
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl">
+              <p className="text-sm font-bold text-zinc-900 dark:text-white">Score badge + report card</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-1">
+                Static SVG from your real score — no backend, no tracking. Commit the badge to your repo;
+                refresh it with <code>npx @raohanish/contextkit doctor --badge --write</code>.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 mt-3">
+                <img
+                  src={`data:image/svg+xml;utf8,${encodeURIComponent(badgeSvg(reportData.score))}`}
+                  alt={`Agent context score badge: ${reportData.score}/100`}
+                  height={20}
+                />
+                <button
+                  type="button"
+                  onClick={() => downloadSvg('context-kit-badge.svg', badgeSvg(reportData.score))}
+                  className="px-3 py-1.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-medium rounded-lg"
+                >
+                  Download badge.svg
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(badgeMarkdown(reportData.score, repoSlug))
+                    setCopiedBadge(true)
+                  }}
+                  className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 text-xs font-medium rounded-lg"
+                >
+                  {copiedBadge ? 'Markdown copied ✓' : 'Copy README markdown'}
+                </button>
+              </div>
+              <img
+                src={`data:image/svg+xml;utf8,${encodeURIComponent(reportCardSvg(reportData))}`}
+                alt={`Report card: ${reportData.project} scored ${reportData.score}/100`}
+                className="mt-3 w-full max-w-xl rounded-lg border border-zinc-200 dark:border-zinc-800"
+              />
+              <div className="flex flex-wrap gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => downloadSvg('context-kit-report.svg', reportCardSvg(reportData))}
+                  className="px-3 py-1.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-medium rounded-lg"
+                >
+                  Download report card
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(shareText(reportData, repoSlug))
+                    setCopiedPost(true)
+                  }}
+                  className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 text-xs font-medium rounded-lg"
+                >
+                  {copiedPost ? 'Post copied ✓' : 'Copy share post'}
+                </button>
+              </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={handleApply}

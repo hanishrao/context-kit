@@ -6,6 +6,7 @@
 [![Ko-fi](https://img.shields.io/badge/support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/hanish)
 [![Live](https://img.shields.io/badge/try%20it-live-7c3aed)](https://ck.collectiveai.tools)
 [![npm](https://img.shields.io/npm/v/@raohanish/contextkit?logo=npm&color=cb3837)](https://www.npmjs.com/package/@raohanish/contextkit)
+[![Agent context score: 100/100](context-kit-badge.svg)](https://ck.collectiveai.tools/?repo=hanishrao/context-kit)
 
 <a href="https://collectiveai.tools/tools/6b2bcdeef7902dec147c82d3?utm_source=badge" target="_blank" rel="noopener"><img src="https://collectiveai.tools/api/badge/6b2bcdeef7902dec147c82d3.svg" alt="Featured on Collective AI Tools" width="220" height="56"></a>
 
@@ -74,13 +75,17 @@ Day-one agent tasks ("run the test command without guessing", "write Next.js 15-
 
 Every skill declares its **permissions and token cost**; none bundle scripts, need network, or ask for secrets. Overlapping picks trigger a conflict warning. Installed as modern `.claude/skills/<name>/SKILL.md`, customised with your versions and commands.
 
-### 7. Stay correct — CLI + GitHub Action
+### 7. Badge + report card — show your score
+Every scan generates a README badge (`agent context | 92/100`) and a 1200×630 report card with your top findings — static SVG from your real score, no backend, no tracking. This repo wears its own: see the badge at the top. Refresh yours anytime with `doctor --badge --write`.
+
+### 8. Stay correct — CLI + GitHub Action
 
 | Command | What it does |
 |---|---|
 | `npx @raohanish/contextkit scan` | Stack + verified commands |
 | `npx @raohanish/contextkit doctor` | Score /100 (exit 1 on critical) |
 | `npx @raohanish/contextkit doctor --fix [--write]` | Fix-it diff preview / apply |
+| `npx @raohanish/contextkit doctor --badge [--write]` | Score badge SVG for your README |
 | `npx @raohanish/contextkit generate --write` | `AGENTS.md` + `.context-kit/manifest.json` |
 | `npx @raohanish/contextkit check` | Drift check for CI (exit 1 when stale) |
 | `npx @raohanish/contextkit proof` | Before/after agent readiness |
