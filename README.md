@@ -13,7 +13,12 @@
 >
 > context-kit is an **Agent Setup Doctor**: it scans your real repo manifest, doctors your existing agent context, generates a verified setup, proves the improvement, and keeps it correct in CI.
 
-**[Try it live →](https://ck.collectiveai.tools)** — runs entirely in your browser, nothing is uploaded.
+**[Try it live →](https://ck.collectiveai.tools)** — paste a GitHub repo URL for a one-click scan, or [scan this repo itself](https://ck.collectiveai.tools/?repo=hanishrao/context-kit). Runs entirely in your browser; public repos are fetched from GitHub in your browser, nothing is uploaded or stored.
+
+```bash
+npx @raohanish/contextkit doctor        # score your setup /100
+npx @raohanish/contextkit doctor --fix  # preview the exact edits (red/green diff)
+```
 
 ![context-kit doctor catching a stale Next.js version and missing test command, then agent-readiness proof going 13% to 100%](docs/assets/doctor-demo.svg)
 
@@ -33,11 +38,20 @@ Paste a GitHub repo URL at [ck.collectiveai.tools](https://ck.collectiveai.tools
 Paste your existing `AGENTS.md` / `CLAUDE.md` too, and get a score out of 100 with findings like:
 
 - **Stale versions** — "Context says Next.js 14, `package.json` has `next@^15.1.0`"
+- **Stale commands** — context says `npm test`, but the script was renamed to `test:unit` months ago
 - Missing or placeholder test command, no lint / typecheck / build command
 - Bloated context (>200 lines gets skimmed and burns tokens every session)
 - No commands at all, unpinned runtime, possible secrets in the context file
 
-### 3. Verified setup — commands that actually exist
+### 3. Fix-it — see the exact edits before anything changes
+Doctor doesn't just complain. It shows a red/green diff of the deterministic fixes it would make: stale versions updated, renamed scripts replaced (`npm test` → `npm run test:unit`), leaked secrets redacted, missing verified-commands block added. Ambiguous cases are skipped with a warning — never guessed. Copy the fixed context from the web UI, or apply in the terminal:
+
+```bash
+npx @raohanish/contextkit doctor --fix           # preview diff
+npx @raohanish/contextkit doctor --fix --write   # apply to AGENTS.md / CLAUDE.md
+```
+
+### 4. Verified setup — commands that actually exist
 Download a zip containing:
 
 - **`AGENTS.md`** — lean agent guide: detected stack with versions, verified commands, definition of done, boundaries, stack rules
@@ -48,15 +62,15 @@ Download a zip containing:
 
 Every command is derived from tools **declared in your manifest** — never invented. No test script in `package.json`? You won't be told to run one.
 
-### 4. Before/after proof — no fake benchmarks
+### 5. Before/after proof — no fake benchmarks
 Day-one agent tasks ("run the test command without guessing", "write Next.js 15-era code", "know when a change is done") are checked deterministically against your manifest as ground truth, before vs after, with token cost. It says so plainly in the UI: this is a deterministic check, not an LLM run — and if your existing context is already good, "before" scores high. We don't manufacture a gap.
 
-### 5. Vetted skills shortlist
+### 6. Vetted skills shortlist
 10 first-party, human-written skills (Code Review, Bug Hunt, Test Writer, Migration Safety, API Security, Performance, Accessibility, Dependency Upgrade, Env & Secrets Audit, Release Notes), ranked by your scanned stack and doctor gaps — no test command? Test Writer jumps to #1, with the reason shown.
 
 Every skill declares its **permissions and token cost**; none bundle scripts, need network, or ask for secrets. Overlapping picks trigger a conflict warning. Installed as modern `.claude/skills/<name>/SKILL.md`, customised with your versions and commands.
 
-### 6. Stay correct — CLI + GitHub Action
+### 7. Stay correct — CLI + GitHub Action
 
 ```bash
 npx @raohanish/contextkit scan              # stack + verified commands
@@ -87,7 +101,7 @@ Upgrade Next 15 → 16 without updating `AGENTS.md` and CI fails with exactly wh
 No manifest handy, or starting a new project? Pick tools + assistant manually and download config, per-tool skill files, pre-written ADRs, slash commands (`/plan`, `/adr`, `/architecture`, `/code-review`, `/build-fix`), and `.env.example` for Claude Code, Cursor, Windsurf, GitHub Copilot, Gemini CLI, or any LLM.
 
 ## Honest limitations
-- Scanning reads your manifest only — not folder structure, lockfiles, or GitHub URLs (yet).
+- Scanning reads your root manifest only — not folder structure or lockfiles. GitHub URL scan works for public repos with a manifest at the root; private repos and monorepo subfolders use the paste flow or CLI.
 - Java / PHP / Ruby / mobile and monorepos aren't supported yet.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
 
