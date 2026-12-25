@@ -158,3 +158,27 @@ describe('parseLockfile / applyLockfile', () => {
     expect(parseLockfile('next@^15.1.0:\n  version "15.3.2"\n', 'yarn.lock').next).toBe('15.3.2')
   })
 })
+
+describe('Java/PHP/Ruby manifests', () => {
+  it('parses pom.xml with Spring Boot', async () => {
+    const { parseManifest } = await import('./scan')
+    const scan = parseManifest(`<project><artifactId>shop</artifactId><properties><java.version>21</java.version></properties><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId><version>3.3.0</version></dependency></dependencies></project>`)
+    expect(scan.ecosystem).toBe('java')
+    expect(scan.detected.some(d => d.name === 'Spring Boot' && d.major === '3')).toBe(true)
+    expect(scan.commands?.some(c => c.command === 'mvn test')).toBe(true)
+  })
+  it('parses composer.json Laravel', async () => {
+    const { parseManifest } = await import('./scan')
+    const scan = parseManifest(JSON.stringify({ name: 'acme/shop', require: { php: '^8.2', 'laravel/framework': '^11.0' }, 'require-dev': { 'phpunit/phpunit': '^11.0' } }))
+    expect(scan.ecosystem).toBe('php')
+    expect(scan.detected.some(d => d.name === 'Laravel')).toBe(true)
+    expect(scan.commands?.some(c => c.command === 'vendor/bin/phpunit')).toBe(true)
+  })
+  it('parses Gemfile Rails', async () => {
+    const { parseManifest } = await import('./scan')
+    const scan = parseManifest("source 'https://rubygems.org'\nruby '3.3.0'\ngem 'rails', '~> 7.1'\ngem 'rspec-rails'\n")
+    expect(scan.ecosystem).toBe('ruby')
+    expect(scan.detected.some(d => d.name === 'Rails' && d.major === '7')).toBe(true)
+    expect(scan.commands?.some(c => c.command === 'bundle exec rspec')).toBe(true)
+  })
+})

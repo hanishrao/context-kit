@@ -10,7 +10,7 @@ import type { OutputFile } from '../data/assistants'
  * commands is Phase 2's before/after proof.)
  */
 
-export type Ecosystem = 'javascript' | 'python' | 'go' | 'rust'
+export type Ecosystem = 'javascript' | 'python' | 'go' | 'rust' | 'java' | 'php' | 'ruby'
 
 export interface DetectedTool {
   toolId: string
@@ -763,15 +763,129 @@ export function parseCargoToml(text: string): ScanResult {
   }
 }
 
+
+const JAVA_TO_TOOL: Record<string, [string, string]> = {
+  'spring-boot-starter-web': ['spring-boot', 'Spring Boot'],
+  'spring-boot-starter': ['spring-boot', 'Spring Boot'],
+  'quarkus-resteasy': ['quarkus', 'Quarkus'],
+  'micronaut-http-server-netty': ['micronaut', 'Micronaut'],
+  'hibernate-core': ['hibernate', 'Hibernate'],
+  'junit-jupiter': ['junit', 'JUnit'],
+  'postgresql': ['postgresql', 'PostgreSQL'],
+  'mysql-connector-j': ['mysql', 'MySQL'],
+}
+const PHP_TO_TOOL: Record<string, [string, string]> = {
+  'laravel/framework': ['laravel', 'Laravel'],
+  'symfony/framework-bundle': ['symfony', 'Symfony'],
+  'wordpress': ['wordpress', 'WordPress'],
+  'phpunit/phpunit': ['phpunit', 'PHPUnit'],
+  'guzzlehttp/guzzle': ['guzzle', 'Guzzle'],
+}
+const RUBY_TO_TOOL: Record<string, [string, string]> = {
+  rails: ['rails', 'Rails'],
+  sinatra: ['sinatra', 'Sinatra'],
+  rspec: ['rspec', 'RSpec'],
+  'rspec-rails': ['rspec', 'RSpec'],
+  pg: ['postgresql', 'PostgreSQL'],
+  redis: ['redis', 'Redis'],
+  sidekiq: ['sidekiq', 'Sidekiq'],
+}
+
+export function parseJavaManifest(text: string): ScanResult {
+  const isGradle = !text.trim().startsWith('<')
+  const dependencies: Record<string, string> = {}
+  if (isGradle) {
+    for (const m of text.matchAll(/['"]([\w.-]+):([\w.-]+):([\w.+\-]+)['"]/g)) {
+      if (m[2]) dependencies[m[2]] = m[3] ?? ''
+    }
+  } else {
+    for (const m of text.matchAll(/<dependency>[\s\S]*?<artifactId>([^<]+)<\/artifactId>[\s\S]*?(?:<version>([^<]+)<\/version>)?[\s\S]*?<\/dependency>/g)) {
+      if (m[1]) dependencies[m[1].trim()] = (m[2] ?? '').trim()
+    }
+  }
+  const javaVersion = text.match(/<java\.version>([^<]+)</)?.[1]
+    ?? text.match(/<maven\.compiler\.(?:source|release)>([^<]+)</)?.[1]
+    ?? text.match(/(?:sourceCompatibility|languageVersion)[^\d]*(\d+)/)?.[1]
+  const name = text.match(/<artifactId>([^<]+)<\/artifactId>/)?.[1]?.trim()
+    ?? text.match(/rootProject\.name\s*=\s*['"]([^'"]+)['"]/)?.[1] ?? 'my-project'
+  const detected = detectFrom(dependencies, JAVA_TO_TOOL)
+  detected.unshift({ toolId: 'java', name: 'Java', range: javaVersion ?? '', major: javaVersion?.match(/(\d+)/)?.[1] ?? '', via: isGradle ? 'build.gradle' : 'pom.xml' })
+  const pm = isGradle ? 'gradle' : 'maven'
+  return {
+    projectName: name, ecosystem: 'java', manifestFile: isGradle ? 'build.gradle' : 'pom.xml',
+    packageManager: pm, nodeEngine: null, runtime: javaVersion ? `Java ${javaVersion}` : null,
+    commands: isGradle ? [
+      { label: 'install', command: './gradlew dependencies', script: '' },
+      { label: 'build', command: './gradlew build', script: 'build' },
+      { label: 'test', command: './gradlew test', script: 'test' },
+    ] : [
+      { label: 'install', command: 'mvn dependency:resolve', script: '' },
+      { label: 'build', command: 'mvn package -DskipTests', script: 'build' },
+      { label: 'test', command: 'mvn test', script: 'test' },
+    ],
+    scripts: {}, dependencies, detected, unmapped: [],
+  }
+}
+
+export function parseComposerJson(text: string): ScanResult {
+  let parsed: { name?: string; require?: Record<string, string>; 'require-dev'?: Record<string, string>; scripts?: Record<string, string | string[]> }
+  try { parsed = JSON.parse(text) as typeof parsed } catch { throw new Error('composer.json is not valid JSON.') }
+  const dependencies = { ...(parsed.require ?? {}), ...(parsed['require-dev'] ?? {}) }
+  const phpVersion = dependencies.php
+  delete dependencies.php
+  const scripts: Record<string, string> = {}
+  for (const [k, v] of Object.entries(parsed.scripts ?? {})) scripts[k] = Array.isArray(v) ? v.join(' && ') : v
+  const commands: ScanResult['commands'] = [{ label: 'install', command: 'composer install', script: '' }]
+  if ('phpunit/phpunit' in dependencies) commands.push({ label: 'test', command: 'vendor/bin/phpunit', script: 'test' })
+  else if (scripts.test) commands.push({ label: 'test', command: 'composer test', script: 'test' })
+  if ('laravel/framework' in dependencies) commands.push({ label: 'dev', command: 'php artisan serve', script: 'dev' })
+  const detected = detectFrom(dependencies, PHP_TO_TOOL)
+  detected.unshift({ toolId: 'php', name: 'PHP', range: phpVersion ?? '', major: phpVersion?.match(/(\d+)/)?.[1] ?? '', via: 'composer.json' })
+  return {
+    projectName: parsed.name?.split('/').pop() ?? 'my-project', ecosystem: 'php', manifestFile: 'composer.json',
+    packageManager: 'composer', nodeEngine: null, runtime: phpVersion ? `PHP ${phpVersion}` : null,
+    commands, scripts, dependencies, detected, unmapped: [],
+  }
+}
+
+export function parseGemfile(text: string): ScanResult {
+  const dependencies: Record<string, string> = {}
+  for (const m of text.matchAll(/^\s*gem\s+['"]([\w-]+)['"](?:\s*,\s*['"]([^'"]+)['"])?/gm)) {
+    if (m[1]) dependencies[m[1]] = m[2] ?? ''
+  }
+  const rubyVersion = text.match(/^ruby\s+['"]([^'"]+)['"]/m)?.[1]
+  const commands: ScanResult['commands'] = [{ label: 'install', command: 'bundle install', script: '' }]
+  if ('rspec' in dependencies || 'rspec-rails' in dependencies) commands.push({ label: 'test', command: 'bundle exec rspec', script: 'test' })
+  else if ('rails' in dependencies) commands.push({ label: 'test', command: 'bin/rails test', script: 'test' })
+  if ('rubocop' in dependencies) commands.push({ label: 'lint', command: 'bundle exec rubocop', script: 'lint' })
+  if ('rails' in dependencies) commands.push({ label: 'dev', command: 'bin/rails server', script: 'dev' })
+  const detected = detectFrom(dependencies, RUBY_TO_TOOL)
+  detected.unshift({ toolId: 'ruby', name: 'Ruby', range: rubyVersion ?? '', major: rubyVersion?.match(/(\d+)/)?.[1] ?? '', via: 'Gemfile' })
+  return {
+    projectName: 'my-project', ecosystem: 'ruby', manifestFile: 'Gemfile',
+    packageManager: 'bundler', nodeEngine: null, runtime: rubyVersion ? `Ruby ${rubyVersion}` : null,
+    commands, scripts: {}, dependencies, detected, unmapped: [],
+  }
+}
+
 /** Auto-detect the manifest type from pasted text and parse it. */
 export function parseManifest(text: string): ScanResult {
   const trimmed = text.trim()
-  if (!trimmed) throw new Error('Paste a manifest first: package.json, pyproject.toml, requirements.txt, go.mod, or Cargo.toml.')
-  if (trimmed.startsWith('{')) return parsePackageJson(trimmed)
+  if (!trimmed) throw new Error('Paste a manifest first: package.json, composer.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml, pom.xml, build.gradle, or Gemfile.')
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as { require?: Record<string, string> }
+      if (obj.require && ('php' in obj.require || Object.keys(obj.require).some(k => k.includes('/')))) return parseComposerJson(trimmed)
+    } catch { /* fall through to package.json error */ }
+    return parsePackageJson(trimmed)
+  }
+  if (trimmed.startsWith('<') && trimmed.includes('<project')) return parseJavaManifest(trimmed)
+  if (/^\s*gem\s+['"]/m.test(trimmed) || trimmed.includes("source 'https://rubygems.org'") || trimmed.includes('source "https://rubygems.org"')) return parseGemfile(trimmed)
+  if (/dependencies\s*\{/.test(trimmed) && /['"][\w.-]+:[\w.-]+:/.test(trimmed)) return parseJavaManifest(trimmed)
   if (/^module\s+\S+/m.test(trimmed) && /^go\s+\d/m.test(trimmed)) return parseGoMod(trimmed)
   if (trimmed.includes('[package]') && trimmed.includes('[dependencies]')) return parseCargoToml(trimmed)
   if (trimmed.includes('[project]') || trimmed.includes('[tool.') || /^[A-Za-z0-9_.-]+\s*[<>=!~]/m.test(trimmed)) {
     return parsePythonManifest(trimmed)
   }
-  throw new Error('Could not recognise that manifest. Supported: package.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml.')
+  throw new Error('Could not recognise that manifest. Supported: package.json, composer.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml, pom.xml, build.gradle, Gemfile.')
 }

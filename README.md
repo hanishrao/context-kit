@@ -129,7 +129,7 @@ No manifest handy, or starting a new project? Pick tools + assistant manually an
 
 ## Honest limitations
 - Scanning reads manifests (+ lockfile exact versions when present) — not folder structure. Monorepos are supported (root + subfolder packages, web picker + CLI per-package doctor); private repos use the paste flow or CLI.
-- Java / PHP / Ruby / mobile aren't supported yet.
+- Mobile (Swift/Kotlin) isn't supported yet. Java (Maven/Gradle), PHP (Composer) and Ruby (Gemfile) are.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
 - Fix-it only applies unambiguous edits; anything it can't prove correct is skipped and reported.
 
