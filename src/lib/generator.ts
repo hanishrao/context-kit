@@ -1,4 +1,3 @@
-import JSZip from 'jszip'
 import type { Tool } from '../data/tools'
 import type { Assistant, GenerateOptions, OutputFile } from '../data/assistants'
 import type { ScanResult } from './scan'
@@ -59,6 +58,7 @@ export async function generateContextKit(
 ): Promise<GenerateResult> {
   const files = mergeFiles(tools, assistants, projectName, options, scan, skillIds)
 
+  const { default: JSZip } = await import('jszip')
   const zip = new JSZip()
   for (const file of files) {
     zip.file(file.path, file.content)

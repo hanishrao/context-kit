@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, ArrowLeft, Package, Sun, Moon, Coffee, Link2, Check } from 'lucide-react'
-import ToolPicker from './components/ToolPicker'
-import AssistantPicker from './components/AssistantPicker'
-import Preview from './components/Preview'
+// Wizard steps load on demand — the scan/doctor panel is the landing hero.
+const ToolPicker = lazy(() => import('./components/ToolPicker'))
+const AssistantPicker = lazy(() => import('./components/AssistantPicker'))
+const Preview = lazy(() => import('./components/Preview'))
 import ScanPanel from './components/ScanPanel'
 import type { ScanResult } from './lib/scan'
 import type { Tool } from './data/tools'
@@ -242,6 +243,7 @@ export default function App() {
             }}
           />
         )}
+        <Suspense fallback={<p className="text-sm text-zinc-500 dark:text-zinc-400 py-8">Loading…</p>}>
         {step === 0 && (
           <ToolPicker
             selected={selectedTools}
@@ -266,6 +268,7 @@ export default function App() {
             skillIds={skillIds}
           />
         )}
+        </Suspense>
 
         {/* Navigation */}
         <div className="flex items-center justify-between mt-10 pt-6 border-t border-zinc-200/60 dark:border-zinc-800/60">
