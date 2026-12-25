@@ -128,10 +128,10 @@ Status-bar doctor score + Command Palette commands (Doctor, Fix-it preview/apply
 No manifest handy, or starting a new project? Pick tools + assistant manually and download config, per-tool skill files, pre-written ADRs, slash commands (`/plan`, `/adr`, `/architecture`, `/code-review`, `/build-fix`), and `.env.example` for Claude Code, Cursor, Windsurf, GitHub Copilot, Gemini CLI, or any LLM.
 
 ## Honest limitations
-- Scanning reads manifests (+ lockfile exact versions when present) — not folder structure. Monorepos are supported (root + subfolder packages, web picker + CLI per-package doctor); private repos use the paste flow or CLI.
-- Mobile (Swift/Kotlin) isn't supported yet. Java (Maven/Gradle), PHP (Composer) and Ruby (Gemfile) are.
-- "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
-- Fix-it only applies unambiguous edits; anything it can't prove correct is skipped and reported.
+- Scanning reads manifests, lockfiles (exact versions) and the top-level folder map — it does not read your source code. Monorepos supported (root + subfolder packages); private repos use paste flow or CLI.
+- Ecosystems: JS/TS, Python, Go, Rust, Java, PHP, Ruby. Mobile (Swift/Kotlin) not yet.
+- "Verified" means commands exist in your manifest — context-kit never executes them in your repo. That's deliberate: no surprises.
+- Fix-it applies only edits it can prove correct; anything ambiguous is skipped and reported, never guessed.
 
 ## Development
 
