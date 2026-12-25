@@ -17,8 +17,8 @@ context-kit scans your real repo, doctors your existing agent context (`AGENTS.m
 **[Try it live →](https://ck.collectiveai.tools)** · **[Scan this repo itself →](https://ck.collectiveai.tools/?repo=hanishrao/context-kit)** — paste any public GitHub repo URL for a one-click scan. Runs in your browser; nothing is uploaded or stored.
 
 ```bash
-npx @raohanish/contextkit doctor        # score your setup /100
-npx @raohanish/contextkit doctor --fix  # preview exact edits (red/green diff)
+npx ck-doctor               # score your setup /100
+npx ck-doctor --fix         # preview exact edits (red/green diff)
 ```
 
 ![context-kit doctor catching stale versions and conflicts, fix-it applying edits, score reaching 100/100](docs/assets/context-kit-promo.gif)
@@ -67,8 +67,8 @@ Score out of 100, with findings like:
 Doctor doesn't just complain. It shows a red/green diff of the deterministic fixes it would make: stale versions updated, renamed scripts replaced (`npm test` → `npm run test:unit`), leaked secrets redacted, missing verified-commands block added. Ambiguous cases are skipped with a warning — never guessed.
 
 ```bash
-npx @raohanish/contextkit doctor --fix           # preview diff
-npx @raohanish/contextkit doctor --fix --write   # apply to AGENTS.md / CLAUDE.md
+npx ck-doctor doctor --fix           # preview diff
+npx ck-doctor doctor --fix --write   # apply to AGENTS.md / CLAUDE.md
 ```
 
 ### 4. Verified setup — commands that actually exist
@@ -97,13 +97,13 @@ Every scan generates a README badge (`agent context | 92/100`) and a 1200×630 r
 
 | Command | What it does |
 |---|---|
-| `npx @raohanish/contextkit scan` | Stack + verified commands |
-| `npx @raohanish/contextkit doctor` | Score /100 (exit 1 on critical) |
-| `npx @raohanish/contextkit doctor --fix [--write]` | Fix-it diff preview / apply |
-| `npx @raohanish/contextkit doctor --badge [--write]` | Score badge SVG for your README |
-| `npx @raohanish/contextkit generate --write` | `AGENTS.md` + `.context-kit/manifest.json` |
-| `npx @raohanish/contextkit check` | Drift check for CI (exit 1 when stale) |
-| `npx @raohanish/contextkit proof` | Before/after agent readiness |
+| `npx ck-doctor scan` | Stack + verified commands |
+| `npx ck-doctor doctor` | Score /100 (exit 1 on critical) |
+| `npx ck-doctor doctor --fix [--write]` | Fix-it diff preview / apply |
+| `npx ck-doctor doctor --badge [--write]` | Score badge SVG for your README |
+| `npx ck-doctor generate --write` | `AGENTS.md` + `.context-kit/manifest.json` |
+| `npx ck-doctor check` | Drift check for CI (exit 1 when stale) |
+| `npx ck-doctor proof` | Before/after agent readiness |
 
 Zero dependencies, Node ≥ 18, `--dir` / `--json` supported. Or add the Action and context can never silently go stale:
 

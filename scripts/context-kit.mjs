@@ -418,7 +418,9 @@ function proof(scan, existing, generated) {
 }
 
 // ─── CLI ─────────────────────────────────────────────────────────────────────
-const [command, ...rest] = process.argv.slice(2)
+const argv = process.argv.slice(2)
+// No subcommand (or flags only) defaults to doctor: `npx ck-doctor`, `npx ck-doctor --fix`
+const [command, ...rest] = !argv[0] || argv[0].startsWith('--') ? ['doctor', ...argv] : argv
 const flag = name => rest.includes(name)
 const dirArg = rest[rest.indexOf('--dir') + 1]
 const packageArg = rest[rest.indexOf('--package') + 1]
@@ -427,9 +429,9 @@ const dir = flag('--package') && packageArg ? resolve(baseDir, packageArg) : bas
 const asJson = flag('--json')
 
 try {
-  if (!command || command === '--help' || command === '-h') {
-    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write] [--fix] [--badge] [--package path]')
-    process.exit(command ? 0 : 1)
+  if (command === '--help' || command === '-h' || rest.includes('--help')) {
+    console.log('ck-doctor [scan|doctor|generate|check|proof] [--dir path] [--json] [--write] [--fix] [--badge] [--package path]  (no command = doctor)')
+    process.exit(0)
   }
   const scan = scanDir(dir)
   const existingPath = ['AGENTS.md', 'CLAUDE.md'].map(f => join(dir, f)).find(p => existsSync(p))
