@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScanSearch, Stethoscope, CheckCircle2, AlertTriangle, Info, XCircle } from 'lucide-react'
 import type { Tool } from '../data/tools'
 import { TOOLS } from '../data/tools'
@@ -9,6 +9,7 @@ import { compareProof } from '../lib/proof'
 import type { SkillRecommendation } from '../lib/skills'
 import { recommendSkills, skillConflicts } from '../lib/skills'
 import { applyFixes, diffLines } from '../lib/fixit'
+import { parseRepoRef, fetchRepo } from '../lib/github'
 
 interface Props {
   onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult, skillIds: string[]) => void
@@ -31,6 +32,10 @@ export default function ScanPanel({ onApply }: Props) {
   const [recommendations, setRecommendations] = useState<SkillRecommendation[]>([])
   const [selectedSkills, setSelectedSkills] = useState<string[]>([])
   const [copiedFix, setCopiedFix] = useState(false)
+  const [repoInput, setRepoInput] = useState('')
+  const [repoBusy, setRepoBusy] = useState(false)
+  const [repoNote, setRepoNote] = useState<string | null>(null)
+  const [copiedShare, setCopiedShare] = useState(false)
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
   const fixit = useMemo(
@@ -38,17 +43,17 @@ export default function ScanPanel({ onApply }: Props) {
     [scan, contextText],
   )
 
-  function handleScan() {
+  function runScan(manifestText: string, ctxText: string) {
     setError(null)
     setApplied(false)
     try {
-      const result = parseManifest(pkgText)
+      const result = parseManifest(manifestText)
       setScan(result)
-      setFindings(runDoctor(result, contextText))
+      setFindings(runDoctor(result, ctxText))
       const tools = TOOLS.filter(t => result.detected.some(d => d.toolId === t.id))
       const generated = generateAgentSetup(result, tools, result.projectName)[0]?.content ?? ''
-      setProof(compareProof(result, contextText, generated))
-      const recs = recommendSkills(result, runDoctor(result, contextText))
+      setProof(compareProof(result, ctxText, generated))
+      const recs = recommendSkills(result, runDoctor(result, ctxText))
       setRecommendations(recs)
       setSelectedSkills(recs.slice(0, 3).map(r => r.skill.id))
     } catch (err) {
@@ -60,6 +65,50 @@ export default function ScanPanel({ onApply }: Props) {
       setError(err instanceof Error ? err.message : 'Could not parse package.json')
     }
   }
+
+
+  function handleScan() {
+    runScan(pkgText, contextText)
+  }
+
+  async function handleRepoScan(input: string) {
+    const ref = parseRepoRef(input)
+    if (!ref) {
+      setError('Paste a GitHub repo URL or owner/repo, e.g. hanishrao/context-kit')
+      return
+    }
+    setRepoBusy(true)
+    setError(null)
+    setRepoNote(null)
+    try {
+      const fetched = await fetchRepo(ref)
+      setPkgText(fetched.manifestText)
+      setContextText(fetched.contextText)
+      setRepoNote(
+        `Fetched ${fetched.manifestFile}${fetched.contextFile ? ` + ${fetched.contextFile}` : ' (no AGENTS.md/CLAUDE.md found)'} from ${ref.owner}/${ref.repo}`,
+      )
+      const url = new URL(window.location.href)
+      url.searchParams.set('repo', `${ref.owner}/${ref.repo}`)
+      window.history.replaceState(null, '', url)
+      runScan(fetched.manifestText, fetched.contextText)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not fetch that repo')
+    } finally {
+      setRepoBusy(false)
+    }
+  }
+
+  const autoScanned = useRef(false)
+  useEffect(() => {
+    if (autoScanned.current) return
+    autoScanned.current = true
+    const repo = new URLSearchParams(window.location.search).get('repo')
+    if (repo) {
+      setRepoInput(repo)
+      void handleRepoScan(repo)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function handleApply() {
     if (!scan) return
@@ -94,6 +143,40 @@ export default function ScanPanel({ onApply }: Props) {
         doctor, zero dependencies, CI-friendly exit codes.
       </p>
 
+
+      <div className="flex flex-col sm:flex-row gap-2 mt-4">
+        <input
+          id="scan-repo"
+          value={repoInput}
+          onChange={e => setRepoInput(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void handleRepoScan(repoInput) }}
+          placeholder="github.com/owner/repo — one-click scan, no pasting"
+          aria-label="GitHub repo URL"
+          className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800 rounded-lg px-3 py-2.5 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-violet-500 transition-colors"
+        />
+        <button
+          type="button"
+          onClick={() => void handleRepoScan(repoInput)}
+          disabled={repoBusy || !repoInput.trim()}
+          className="px-5 py-2.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
+        >
+          {repoBusy ? 'Fetching…' : 'Scan repo'}
+        </button>
+        {repoNote && (
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(window.location.href)
+              setCopiedShare(true)
+            }}
+            className="px-4 py-2.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 text-sm font-medium rounded-lg transition-colors"
+          >
+            {copiedShare ? 'Share link copied ✓' : 'Copy share link'}
+          </button>
+        )}
+      </div>
+      {repoNote && <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-2">{repoNote} · public repos only, fetched in your browser.</p>}
+      <p className="text-xs text-zinc-400 dark:text-zinc-600 mt-3">— or paste manually —</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <div>
           <label htmlFor="scan-manifest" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
