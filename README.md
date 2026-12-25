@@ -61,6 +61,7 @@ Every skill declares its **permissions and token cost**; none bundle scripts, ne
 ```bash
 npx @raohanish/contextkit scan              # stack + verified commands
 npx @raohanish/contextkit doctor            # score /100 (exit 1 on critical)
+npx @raohanish/contextkit doctor --fix      # fix-it diff preview (add --write to apply)
 npx @raohanish/contextkit generate --write  # AGENTS.md + .context-kit/manifest.json
 npx @raohanish/contextkit check             # drift check for CI (exit 1 when stale)
 npx @raohanish/contextkit proof             # before/after agent readiness
