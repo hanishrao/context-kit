@@ -52,6 +52,11 @@ Paste a GitHub repo URL for a one-click scan (shareable: `ck.collectiveai.tools/
 | Python | `pyproject.toml`, `requirements.txt` | FastAPI, Django, Flask, SQLAlchemy, pytest, ruff, mypy (uv / poetry / pip) |
 | Go | `go.mod` | Gin, Echo, Fiber, GORM + Go version |
 | Rust | `Cargo.toml` | Axum, Actix Web, Tokio, SQLx + edition |
+| Java | `pom.xml`, `build.gradle` | Spring Boot, Quarkus, Hibernate, JUnit |
+| PHP | `composer.json` | Laravel, Symfony, PHPUnit, Guzzle |
+| Ruby | `Gemfile` | Rails, Sinatra, RSpec, Sidekiq |
+
+Monorepos: root + subfolder packages are discovered automatically — web picker chips, CLI per-package scores (`doctor --package apps/web`). The top-level folder map is included in the generated guide.
 
 ### 2. Doctor — find what's wrong with your current context
 Score out of 100, with findings like:
@@ -67,14 +72,14 @@ Score out of 100, with findings like:
 Doctor doesn't just complain. It shows a red/green diff of the deterministic fixes it would make: stale versions updated, renamed scripts replaced (`npm test` → `npm run test:unit`), leaked secrets redacted, missing verified-commands block added. Ambiguous cases are skipped with a warning — never guessed.
 
 ```bash
-npx ck-doctor doctor --fix           # preview diff
-npx ck-doctor doctor --fix --write   # apply to AGENTS.md / CLAUDE.md
+npx ck-doctor --fix           # preview diff
+npx ck-doctor --fix --write   # apply to AGENTS.md / CLAUDE.md
 ```
 
 ### 4. Verified setup — commands that actually exist
 Download a zip containing:
 
-- **`AGENTS.md`** — lean agent guide: detected stack with versions, verified commands, definition of done, boundaries, stack rules
+- **`AGENTS.md`** — lean agent guide: detected stack with exact versions, repo folder map, verified commands, definition of done, boundaries, stack rules
 - **`.context-kit/manifest.json`** — machine-readable twin of the above
 - **`scripts/verify-agent-context.mjs`** — fails when the manifest drifts from your repo manifest
 - **`.github/workflows/context-kit-drift.yml`** — CI drift check, ready to commit
@@ -104,6 +109,10 @@ Every scan generates a README badge (`agent context | 92/100`) and a 1200×630 r
 | `npx ck-doctor generate --write` | `AGENTS.md` + `.context-kit/manifest.json` |
 | `npx ck-doctor check` | Drift check for CI (exit 1 when stale) |
 | `npx ck-doctor proof` | Before/after agent readiness |
+| `npx ck-doctor --markdown` | PR-comment-ready doctor report |
+| `npx ck-doctor doctor --package apps/web` | One monorepo package |
+
+`ck-doctor` is the short alias for `@raohanish/contextkit` — same CLI.
 
 Zero dependencies, Node ≥ 18, `--dir` / `--json` supported. Or add the Action and context can never silently go stale:
 
