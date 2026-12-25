@@ -46,6 +46,8 @@ export interface DoctorFinding {
   title: string
   detail: string
   fix: string
+  /** Healthy-size token report: shown, but does not lower the score. */
+  scoreExempt?: boolean
 }
 
 /** dependency name -> context-kit tool id */
@@ -272,6 +274,44 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
         fix: 'Cut to under ~150 lines: commands, boundaries, and only rules the model would not guess.',
       })
     }
+    // Token cost: context is re-sent every session. ~4 chars/token.
+    const tokens = Math.ceil(ctx.length / 4)
+    findings.push({
+      severity: tokens > 3000 ? 'warning' : 'info',
+      title: `Context costs ~${tokens.toLocaleString('en-US')} tokens per session`,
+      detail: `${lines} lines / ${ctx.length} chars, re-sent on every agent session before any real work.${tokens > 3000 ? ' That is a lot of budget spent on instructions.' : ''}`,
+      fix: tokens > 3000 ? 'Cut rules the model would guess anyway; keep commands, boundaries, and surprises.' : 'Healthy size. Keep it that way — every rule should earn its tokens.',
+      scoreExempt: tokens <= 3000,
+    })
+    // Conflicting package managers: context says use two different ones.
+    if (scan.ecosystem === 'javascript') {
+      const pms = ['npm', 'pnpm', 'yarn', 'bun'].filter(pm =>
+        new RegExp(`\\b${pm}\\s+(install|ci|add|run|test)\\b`).test(ctx) ||
+        new RegExp(`use ${pm}\\b`, 'i').test(ctx))
+      if (pms.length > 1) {
+        findings.push({
+          severity: 'warning',
+          title: `Conflicting package managers in context: ${pms.join(' + ')}`,
+          detail: `Context tells the agent to use ${pms.join(' and ')}. Mixed managers corrupt lockfiles and waste turns.${scan.packageManager ? ` package.json says ${scan.packageManager}.` : ''}`,
+          fix: scan.packageManager ? `Keep only ${scan.packageManager} commands; delete the rest.` : 'Pick one manager and delete the other commands.',
+        })
+      }
+    }
+    // Duplicate rules: same substantial line repeated.
+    const seenLines = new Map<string, number>()
+    for (const raw of ctx.split('\n')) {
+      const line = raw.trim().replace(/^[-*#>]\s*/, '').toLowerCase()
+      if (line.length >= 30) seenLines.set(line, (seenLines.get(line) ?? 0) + 1)
+    }
+    const dupes = [...seenLines.entries()].filter(([, n]) => n > 1)
+    if (dupes.length > 0) {
+      findings.push({
+        severity: 'info',
+        title: `${dupes.length} duplicated rule${dupes.length > 1 ? 's' : ''} in context`,
+        detail: `Repeated lines waste tokens and can drift apart when edited: "${(dupes[0]?.[0] ?? '').slice(0, 80)}…"`,
+        fix: 'Keep one copy of each rule.',
+      })
+    }
     if (!/npm|pnpm|yarn|bun|make|cargo|pytest|go test|ruff|mypy/.test(ctx)) {
       findings.push({
         severity: 'warning',
@@ -334,7 +374,7 @@ export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding
 export function doctorScore(findings: DoctorFinding[]): number {
   let score = 100
   for (const f of findings) {
-    score -= f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3
+    if (!f.scoreExempt) score -= f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3
   }
   return Math.max(0, score)
 }
