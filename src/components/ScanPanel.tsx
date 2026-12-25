@@ -39,6 +39,7 @@ export default function ScanPanel({ onApply }: Props) {
   const [copiedShare, setCopiedShare] = useState(false)
   const [copiedBadge, setCopiedBadge] = useState(false)
   const [copiedPost, setCopiedPost] = useState(false)
+  const [candidates, setCandidates] = useState<string[]>([])
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
   const repoRef = useMemo(() => parseRepoRef(repoInput), [repoInput])
@@ -88,7 +89,7 @@ export default function ScanPanel({ onApply }: Props) {
     runScan(pkgText, contextText)
   }
 
-  async function handleRepoScan(input: string) {
+  async function handleRepoScan(input: string, subpath = '') {
     const ref = parseRepoRef(input)
     if (!ref) {
       setError('Paste a GitHub repo URL or owner/repo, e.g. hanishrao/context-kit')
@@ -98,11 +99,12 @@ export default function ScanPanel({ onApply }: Props) {
     setError(null)
     setRepoNote(null)
     try {
-      const fetched = await fetchRepo(ref)
+      const fetched = await fetchRepo(ref, fetch, subpath)
       setPkgText(fetched.manifestText)
       setContextText(fetched.contextText)
+      setCandidates(fetched.candidates)
       setRepoNote(
-        `Fetched ${fetched.manifestFile}${fetched.contextFile ? ` + ${fetched.contextFile}` : ' (no AGENTS.md/CLAUDE.md found)'} from ${ref.owner}/${ref.repo}`,
+        `Fetched ${fetched.path ? `${fetched.path}/` : ''}${fetched.manifestFile}${fetched.contextFile ? ` + ${fetched.contextFile}` : ' (no AGENTS.md/CLAUDE.md found)'} from ${ref.owner}/${ref.repo}`,
       )
       const url = new URL(window.location.href)
       url.searchParams.set('repo', `${ref.owner}/${ref.repo}`)
@@ -202,6 +204,21 @@ export default function ScanPanel({ onApply }: Props) {
         )}
       </div>
       {repoNote && <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-2">{repoNote} · public repos only, fetched in your browser.</p>}
+      {candidates.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          <span className="text-xs text-zinc-500 dark:text-zinc-500">Monorepo packages:</span>
+          {candidates.slice(0, 12).map(c => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => void handleRepoScan(repoInput, c.split('/').slice(0, -1).join('/'))}
+              className="px-2 py-0.5 text-xs font-mono bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 rounded-full hover:bg-violet-200 dark:hover:bg-violet-900/60"
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-xs text-zinc-400 dark:text-zinc-600 mt-3">— or paste manually —</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <div>

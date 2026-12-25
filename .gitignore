@@ -35,3 +35,7 @@ coverage/
 
 # Local agent settings
 .claude/settings.local.json
+
+vscode/node_modules/
+vscode/out/
+*.vsix

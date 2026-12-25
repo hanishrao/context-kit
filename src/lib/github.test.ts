@@ -29,3 +29,20 @@ describe('fetchRepo', () => {
     await expect(fetchRepo({ owner: 'o', repo: 'nope' }, fetchFn)).rejects.toThrow(/not found/)
   })
 })
+
+import { manifestPathsFromTree } from './github'
+
+describe('manifestPathsFromTree (monorepo)', () => {
+  it('finds subfolder manifests, skips junk, root first', () => {
+    const paths = manifestPathsFromTree([
+      'apps/web/package.json',
+      'package.json',
+      'node_modules/x/package.json',
+      'packages/api/pyproject.toml',
+      'apps/web/node_modules/y/package.json',
+      'a/b/c/d/package.json',
+      'README.md',
+    ])
+    expect(paths).toEqual(['package.json', 'apps/web/package.json', 'packages/api/pyproject.toml'])
+  })
+})
