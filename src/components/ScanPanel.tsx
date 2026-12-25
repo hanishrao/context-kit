@@ -8,6 +8,7 @@ import type { ProofResult } from '../lib/proof'
 import { compareProof } from '../lib/proof'
 import type { SkillRecommendation } from '../lib/skills'
 import { recommendSkills, skillConflicts } from '../lib/skills'
+import { applyFixes, diffLines } from '../lib/fixit'
 
 interface Props {
   onApply: (tools: Tool[], versions: Record<string, string>, projectName: string, scan: ScanResult, skillIds: string[]) => void
@@ -29,8 +30,13 @@ export default function ScanPanel({ onApply }: Props) {
   const [proof, setProof] = useState<ProofResult | null>(null)
   const [recommendations, setRecommendations] = useState<SkillRecommendation[]>([])
   const [selectedSkills, setSelectedSkills] = useState<string[]>([])
+  const [copiedFix, setCopiedFix] = useState(false)
 
   const score = useMemo(() => (scan ? doctorScore(findings) : null), [scan, findings])
+  const fixit = useMemo(
+    () => (scan && contextText.trim() ? applyFixes(scan, contextText) : null),
+    [scan, contextText],
+  )
 
   function handleScan() {
     setError(null)
@@ -182,6 +188,62 @@ export default function ScanPanel({ onApply }: Props) {
             </p>
           )}
 
+
+          {fixit && (fixit.changed || fixit.skipped.length > 0) && (
+            <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-xl">
+              <p className="text-sm font-bold text-white">
+                Fix-it preview — {fixit.edits.length} deterministic edit{fixit.edits.length !== 1 ? 's' : ''}, nothing guessed
+              </p>
+              <ul className="text-xs text-zinc-400 mt-1 space-y-0.5">
+                {fixit.edits.map((e, i) => <li key={i}>✓ {e.title}</li>)}
+                {fixit.skipped.map((s, i) => <li key={`s${i}`}>⚠ Skipped: {s}</li>)}
+              </ul>
+              {fixit.changed && (
+                <>
+                  <pre className="mt-3 text-xs font-mono overflow-x-auto rounded-lg bg-black/60 p-3 leading-relaxed" aria-label="Fix-it diff preview">
+                    {diffLines(contextText, fixit.fixed).map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.type === 'add'
+                            ? 'bg-green-950/70 text-green-300'
+                            : line.type === 'del'
+                            ? 'bg-red-950/70 text-red-300'
+                            : 'text-zinc-500'
+                        }
+                      >
+                        {line.type === 'add' ? '+ ' : line.type === 'del' ? '- ' : '  '}
+                        {line.text || ' '}
+                      </div>
+                    ))}
+                  </pre>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(fixit.fixed)
+                        setCopiedFix(true)
+                      }}
+                      className="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium rounded-lg transition-colors"
+                    >
+                      {copiedFix ? 'Copied ✓' : 'Copy fixed context'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setContextText(fixit.fixed)}
+                      className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-sm font-medium rounded-lg transition-colors"
+                    >
+                      Use fixed version above
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-500 mt-2">
+                    Same in the terminal: <code>npx @raohanish/contextkit doctor --fix</code> previews,{' '}
+                    <code>--fix --write</code> applies.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
 
           {proof && (
             <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl">

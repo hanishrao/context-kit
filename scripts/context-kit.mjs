@@ -2,7 +2,7 @@
 // context-kit CLI — zero dependencies, Node >= 18.
 //
 //   node scripts/context-kit.mjs scan      [--dir path] [--json]
-//   node scripts/context-kit.mjs doctor    [--dir path] [--json]
+//   node scripts/context-kit.mjs doctor    [--dir path] [--json] [--fix [--write]]
 //   node scripts/context-kit.mjs generate  [--dir path] [--write]
 //   node scripts/context-kit.mjs check     [--dir path]   (drift check, CI)
 //   node scripts/context-kit.mjs proof     [--dir path]
@@ -173,6 +173,79 @@ function doctor(scan, existingContext) {
   return { findings, score }
 }
 
+// Fix-it: deterministic edits only — stale versions, stale scripts with
+// exactly one plausible replacement, redacted secrets, missing commands
+// block. Ambiguous cases are skipped, never guessed.
+function applyFixes(scan, context) {
+  let fixed = context
+  const edits = []
+  const skipped = []
+  if (!context.trim()) return { fixed, edits, skipped, changed: false }
+  for (const d of scan.detected) {
+    if (!d.major) continue
+    const re = new RegExp(`(${d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*v?)(\\d+)`, 'gi')
+    let hit = false
+    fixed = fixed.replace(re, (whole, prefix, major) => {
+      if (major === d.major) return whole
+      hit = true
+      return `${prefix}${d.major}`
+    })
+    if (hit) edits.push(`Updated ${d.name} version to ${d.major}`)
+  }
+  if (scan.ecosystem === 'javascript') {
+    const BUILTIN = new Set(['install','ci','add','remove','update','audit','init','exec','dlx','create','publish','link','outdated','why','info','view','pack','version','help','run','test','start','restart','stop'])
+    const mentioned = new Set()
+    for (const m of fixed.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([A-Za-z0-9][\w:./-]*)/g)) {
+      const name = m[1].replace(/[.,;)\]]+$/, '')
+      if (!BUILTIN.has(name)) mentioned.add(name)
+    }
+    for (const m of fixed.matchAll(/\bnpm\s+(test|start)\b/g)) mentioned.add(m[1])
+    for (const name of mentioned) {
+      if (name in scan.scripts) continue
+      const candidates = Object.keys(scan.scripts).filter(n => n.startsWith(`${name}:`) || n.startsWith(`${name}-`) || name.startsWith(`${n}:`))
+      if (candidates.length !== 1) { skipped.push(`"${name}" has no obvious replacement script — left for you`); continue }
+      const runCmd = scan.packageManager === 'npm' ? `npm run ${candidates[0]}` : `${scan.packageManager} ${candidates[0]}`
+      fixed = fixed.replace(new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), runCmd)
+      edits.push(`Replaced stale "${name}" with "${runCmd}"`)
+    }
+  }
+  const secretRe = /((?:api[_-]?key|secret|password|token)\s*[:=]\s*['"])[^'"]{8,}(['"])/gi
+  if (secretRe.test(fixed)) {
+    fixed = fixed.replace(secretRe, '$1<redacted — rotate this credential>$2')
+    edits.push('Redacted a possible secret (rotate it)')
+  }
+  if (!/npm|pnpm|yarn|bun|make|cargo|pytest|go test|ruff|mypy/.test(fixed) && scan.commands.length) {
+    const block = ['', '## Verified commands', '', '```bash', ...scan.commands.map(c => `${c.command.padEnd(32)}# ${c.label}`), '```', ''].join('\n')
+    fixed = `${fixed.replace(/\s*$/, '')}\n${block}`
+    edits.push('Added verified commands block from your manifest')
+  }
+  return { fixed, edits, skipped, changed: fixed !== context }
+}
+
+function printDiff(before, after) {
+  const a = before.split('\n'); const b = after.split('\n')
+  const n = a.length; const m = b.length
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+  const lines = []
+  let i = 0; let j = 0
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { lines.push([' ', a[i]]); i++; j++ }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { lines.push(['-', a[i]]); i++ }
+    else { lines.push(['+', b[j]]); j++ }
+  }
+  while (i < n) lines.push(['-', a[i++]])
+  while (j < m) lines.push(['+', b[j++]])
+  const keep = new Set()
+  lines.forEach(([t], idx) => { if (t !== ' ') for (let k = idx - 2; k <= idx + 2; k++) if (k >= 0 && k < lines.length) keep.add(k) })
+  let collapsed = false
+  lines.forEach(([t, text], idx) => {
+    if (keep.has(idx)) { console.log(`${t} ${text}`); collapsed = false }
+    else if (!collapsed) { console.log('  …'); collapsed = true }
+  })
+}
+
 function generateFiles(scan) {
   const today = new Date().toISOString().split('T')[0]
   const done = scan.commands.filter(c => ['lint', 'typecheck', 'test', 'build'].includes(c.label))
@@ -273,7 +346,7 @@ const asJson = flag('--json')
 
 try {
   if (!command || command === '--help' || command === '-h') {
-    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write]')
+    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write] [--fix]')
     process.exit(command ? 0 : 1)
   }
   const scan = scanDir(dir)
@@ -287,6 +360,23 @@ try {
       console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.major}`).join(', ') || 'none detected'}`)
       console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
     }
+  } else if (command === 'doctor' && flag('--fix')) {
+    if (!existingPath) { console.error('context-kit: no AGENTS.md/CLAUDE.md to fix — run generate --write first'); process.exit(1) }
+    const result = applyFixes(scan, existing)
+    if (asJson) console.log(JSON.stringify({ edits: result.edits, skipped: result.skipped, changed: result.changed }, null, 2))
+    else {
+      for (const e of result.edits) console.log(`✓ ${e}`)
+      for (const sk of result.skipped) console.log(`⚠ Skipped: ${sk}`)
+      if (result.changed) printDiff(existing, result.fixed)
+      else console.log('✓ Nothing to fix deterministically.')
+    }
+    if (result.changed && flag('--write')) {
+      writeFileSync(existingPath, result.fixed)
+      console.log(`Applied to ${existingPath.split('/').pop()}`)
+    } else if (result.changed) {
+      console.log('Preview only — re-run with --fix --write to apply.')
+    }
+    process.exit(0)
   } else if (command === 'doctor') {
     const { findings, score } = doctor(scan, existing)
     if (asJson) console.log(JSON.stringify({ score, findings }, null, 2))
