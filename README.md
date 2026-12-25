@@ -20,7 +20,7 @@
 ## How it works
 
 ### 1. Scan — don't pick from a list
-Paste your manifest and context-kit detects your stack with exact versions:
+Paste a GitHub repo URL at [ck.collectiveai.tools](https://ck.collectiveai.tools) for a one-click scan (shareable: `?repo=owner/name`), or paste your manifest manually. Either way context-kit detects your stack with exact versions:
 
 | Ecosystem | Manifest | Detects (examples) |
 |---|---|---|
