@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
-const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml']
+const MANIFESTS = ['package.json', 'composer.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'pom.xml', 'build.gradle', 'Gemfile']
 const majorOf = r => (String(r).match(/(\d+)/) || [])[1] || ''
 
 const JS_MAP = {
@@ -40,6 +40,10 @@ const RUST_MAP = {
   axum: ['axum', 'Axum'], 'actix-web': ['actix-web', 'Actix Web'], rocket: ['rocket', 'Rocket'],
   tokio: ['tokio', 'Tokio'], serde: ['serde', 'Serde'], sqlx: ['sqlx', 'SQLx'], diesel: ['diesel', 'Diesel'],
 }
+
+const JAVA_MAP = { 'spring-boot-starter-web': ['spring-boot', 'Spring Boot'], 'spring-boot-starter': ['spring-boot', 'Spring Boot'], 'quarkus-resteasy': ['quarkus', 'Quarkus'], 'hibernate-core': ['hibernate', 'Hibernate'], 'junit-jupiter': ['junit', 'JUnit'], postgresql: ['postgresql', 'PostgreSQL'] }
+const PHP_MAP = { 'laravel/framework': ['laravel', 'Laravel'], 'symfony/framework-bundle': ['symfony', 'Symfony'], 'phpunit/phpunit': ['phpunit', 'PHPUnit'], 'guzzlehttp/guzzle': ['guzzle', 'Guzzle'] }
+const RUBY_MAP = { rails: ['rails', 'Rails'], sinatra: ['sinatra', 'Sinatra'], rspec: ['rspec', 'RSpec'], 'rspec-rails': ['rspec', 'RSpec'], pg: ['postgresql', 'PostgreSQL'], redis: ['redis', 'Redis'], sidekiq: ['sidekiq', 'Sidekiq'] }
 
 function detect(deps, map) {
   const out = new Map()
@@ -173,6 +177,35 @@ function scanDir(dir) {
         { label: 'format', command: 'gofmt -l .' },
       ],
     }
+  }
+
+  if (manifestFile === 'pom.xml' || manifestFile === 'build.gradle') {
+    const isGradle = manifestFile === 'build.gradle'
+    const deps = {}
+    if (isGradle) { for (const m of text.matchAll(/['"]([\w.-]+):([\w.-]+):([\w.+\-]+)['"]/g)) deps[m[2]] = m[3] }
+    else { for (const m of text.matchAll(/<dependency>[\s\S]*?<artifactId>([^<]+)<\/artifactId>[\s\S]*?(?:<version>([^<]+)<\/version>)?[\s\S]*?<\/dependency>/g)) deps[m[1].trim()] = (m[2] || '').trim() }
+    const javaVersion = (text.match(/<java\.version>([^<]+)</) || text.match(/sourceCompatibility[^\d]*(\d+)/) || [])[1]
+    return { ...base, ecosystem: 'java', project: (text.match(/<artifactId>([^<]+)</) || [])[1]?.trim() || basename(dir), packageManager: isGradle ? 'gradle' : 'maven', runtime: javaVersion ? `Java ${javaVersion}` : null, dependencies: deps, detected: [{ tool: 'java', name: 'Java', via: manifestFile, range: javaVersion || '', major: majorOf(javaVersion || '') }, ...detect(deps, JAVA_MAP)], commands: isGradle ? [{ label: 'install', command: './gradlew dependencies' }, { label: 'build', command: './gradlew build' }, { label: 'test', command: './gradlew test' }] : [{ label: 'install', command: 'mvn dependency:resolve' }, { label: 'build', command: 'mvn package -DskipTests' }, { label: 'test', command: 'mvn test' }] }
+  }
+  if (manifestFile === 'composer.json') {
+    const pkg = JSON.parse(text)
+    const deps = { ...(pkg.require || {}), ...(pkg['require-dev'] || {}) }
+    const phpVersion = deps.php; delete deps.php
+    const commands = [{ label: 'install', command: 'composer install' }]
+    if ('phpunit/phpunit' in deps) commands.push({ label: 'test', command: 'vendor/bin/phpunit' })
+    if ('laravel/framework' in deps) commands.push({ label: 'dev', command: 'php artisan serve' })
+    return { ...base, ecosystem: 'php', project: (pkg.name || basename(dir)).split('/').pop(), packageManager: 'composer', runtime: phpVersion ? `PHP ${phpVersion}` : null, scripts: pkg.scripts || {}, dependencies: deps, detected: [{ tool: 'php', name: 'PHP', via: 'composer.json', range: phpVersion || '', major: majorOf(phpVersion || '') }, ...detect(deps, PHP_MAP)], commands }
+  }
+  if (manifestFile === 'Gemfile') {
+    const deps = {}
+    for (const m of text.matchAll(/^\s*gem\s+['"]([\w-]+)['"](?:\s*,\s*['"]([^'"]+)['"])?/gm)) deps[m[1]] = m[2] || ''
+    const rubyVersion = (text.match(/^ruby\s+['"]([^'"]+)['"]/m) || [])[1]
+    const commands = [{ label: 'install', command: 'bundle install' }]
+    if ('rspec' in deps || 'rspec-rails' in deps) commands.push({ label: 'test', command: 'bundle exec rspec' })
+    else if ('rails' in deps) commands.push({ label: 'test', command: 'bin/rails test' })
+    if ('rubocop' in deps) commands.push({ label: 'lint', command: 'bundle exec rubocop' })
+    if ('rails' in deps) commands.push({ label: 'dev', command: 'bin/rails server' })
+    return { ...base, ecosystem: 'ruby', project: basename(dir), packageManager: 'bundler', runtime: rubyVersion ? `Ruby ${rubyVersion}` : null, dependencies: deps, detected: [{ tool: 'ruby', name: 'Ruby', via: 'Gemfile', range: rubyVersion || '', major: majorOf(rubyVersion || '') }, ...detect(deps, RUBY_MAP)], commands }
   }
 
   // Cargo.toml

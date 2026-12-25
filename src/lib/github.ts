@@ -36,7 +36,7 @@ export function manifestPathsFromTree(paths: string[]): string[] {
   return found.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
 }
 
-const MANIFESTS = ['package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml']
+const MANIFESTS = ['package.json', 'composer.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'pom.xml', 'build.gradle', 'Gemfile']
 const CONTEXT_FILES = ['AGENTS.md', 'CLAUDE.md']
 
 export function parseRepoRef(input: string): RepoRef | null {
