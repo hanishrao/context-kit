@@ -67,7 +67,7 @@ export function reportCardSvg(data: ReportCardData): string {
   <text x="1010" y="178" fill="#fafafa" font-family="Verdana,Geneva,sans-serif" font-size="64" font-weight="bold" text-anchor="middle">${data.score}</text>
   <text x="1010" y="216" fill="#a1a1aa" font-family="Verdana,Geneva,sans-serif" font-size="22" text-anchor="middle">/ 100</text>
   ${findingLines}
-  <text x="80" y="566" fill="#71717a" font-family="Verdana,Geneva,sans-serif" font-size="22">Scan yours: ck.collectiveai.tools · npx ck-doctor doctor</text>
+  <text x="80" y="566" fill="#71717a" font-family="Verdana,Geneva,sans-serif" font-size="22">Scan yours: ck.collectiveai.tools · npx @raohanish/contextkit doctor</text>
 </svg>
 `
 }
