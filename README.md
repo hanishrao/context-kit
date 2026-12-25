@@ -43,6 +43,7 @@ Paste a GitHub repo URL for a one-click scan (shareable: `ck.collectiveai.tools/
 Score out of 100, with findings like:
 
 - **Stale versions** — "Context says Next.js 14, `package.json` has `next@^15.1.0`"
+- **Conflicts + token cost** — context telling the agent to use two package managers, duplicated rules, and what your context costs in tokens every session.
 - **Stale commands** — context says `npm test`, but the script was renamed to `test:unit` months ago
 - Missing or placeholder test command, no lint / typecheck / build command
 - Bloated context (>200 lines gets skimmed and burns tokens every session)

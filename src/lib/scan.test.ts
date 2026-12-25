@@ -125,3 +125,21 @@ describe('generateAgentSetup stack lines', () => {
     expect(occurrences).toBe(1)
   })
 })
+
+describe('runDoctor conflicts + token cost', () => {
+  const scan = parsePackageJson(NEXT_SAAS)
+  it('flags conflicting package managers', () => {
+    const findings = runDoctor(scan, 'Run npm install then pnpm install. npm test')
+    expect(findings.some(f => f.title.includes('Conflicting package managers'))).toBe(true)
+  })
+  it('reports token cost as info for small context', () => {
+    const findings = runDoctor(scan, 'Run npm test before committing anything at all.')
+    const token = findings.find(f => f.title.includes('tokens per session'))
+    expect(token?.severity).toBe('info')
+  })
+  it('flags duplicated rules', () => {
+    const rule = '- Always run the full test suite before every single commit'
+    const findings = runDoctor(scan, `npm test\n${rule}\n${rule}`)
+    expect(findings.some(f => f.title.includes('duplicated rule'))).toBe(true)
+  })
+})

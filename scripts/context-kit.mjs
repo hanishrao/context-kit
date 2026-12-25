@@ -161,7 +161,7 @@ function scanDir(dir) {
 function doctor(scan, existingContext) {
   const findings = []
   const labels = new Set(scan.commands.map(c => c.label))
-  const add = (severity, title, detail, fix) => findings.push({ severity, title, detail, fix })
+  const add = (severity, title, detail, fix, scoreExempt) => findings.push({ severity, title, detail, fix, scoreExempt })
   if (!labels.has('test')) add('critical', 'No test command', `${scan.manifestFile} declares no test command; an agent cannot verify its changes.`, 'Add a test runner before trusting agent edits.')
   if (scan.scripts.test && /no test specified/i.test(scan.scripts.test)) add('critical', 'Test script is a placeholder', scan.scripts.test, 'Replace with a real test runner.')
   if (!labels.has('lint')) add('warning', 'No lint command', 'Style/correctness issues from agents will slip through.', 'Add a linter.')
@@ -170,6 +170,16 @@ function doctor(scan, existingContext) {
   const ctx = (existingContext || '').trim()
   if (ctx) {
     if (ctx.split('\n').length > 200 || ctx.length > 8000) add('warning', 'Existing context is bloated', `${ctx.split('\n').length} lines.`, 'Cut to under ~150 lines.')
+    const tokens = Math.ceil(ctx.length / 4)
+    add(tokens > 3000 ? 'warning' : 'info', `Context costs ~${tokens.toLocaleString('en-US')} tokens per session`, `${ctx.split('\n').length} lines re-sent every session.`, tokens > 3000 ? 'Cut rules the model would guess.' : 'Healthy size.', tokens <= 3000)
+    if (scan.ecosystem === 'javascript') {
+      const pms = ['npm', 'pnpm', 'yarn', 'bun'].filter(pm => new RegExp(`\\b${pm}\\s+(install|ci|add|run|test)\\b`).test(ctx) || new RegExp(`use ${pm}\\b`, 'i').test(ctx))
+      if (pms.length > 1) add('warning', `Conflicting package managers in context: ${pms.join(' + ')}`, 'Mixed managers corrupt lockfiles.', scan.packageManager ? `Keep only ${scan.packageManager}.` : 'Pick one manager.')
+    }
+    const seenLines = new Map()
+    for (const raw of ctx.split('\n')) { const line = raw.trim().replace(/^[-*#>]\s*/, '').toLowerCase(); if (line.length >= 30) seenLines.set(line, (seenLines.get(line) ?? 0) + 1) }
+    const dupes = [...seenLines.entries()].filter(([, n]) => n > 1)
+    if (dupes.length) add('info', `${dupes.length} duplicated rule(s) in context`, `"${(dupes[0]?.[0] ?? '').slice(0, 80)}…"`, 'Keep one copy of each rule.')
     if (scan.ecosystem === 'javascript') {
       const BUILTIN = new Set(['install','ci','add','remove','update','audit','init','exec','dlx','create','publish','link','outdated','why','info','view','pack','version','help','run','test','start','restart','stop'])
       const mentioned = new Set()
@@ -188,7 +198,7 @@ function doctor(scan, existingContext) {
       if (m && m[1] !== d.major) add('critical', `Stale ${d.name} version`, `Context says ${d.name} ${m[1]}, ${scan.manifestFile} has ${d.via}@${d.range}.`, 'Regenerate context: context-kit generate --write')
     }
   }
-  const score = Math.max(0, 100 - findings.reduce((s, f) => s + (f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3), 0))
+  const score = Math.max(0, 100 - findings.reduce((s, f) => s + (f.scoreExempt ? 0 : f.severity === 'critical' ? 25 : f.severity === 'warning' ? 10 : 3), 0))
   return { findings, score }
 }
 
