@@ -19,6 +19,8 @@ export interface FetchedRepo {
   contextText: string
   /** Other manifest paths found in the repo (monorepo packages) */
   candidates: string[]
+  lockfileFile: string | null
+  lockfileText: string
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '.next', 'target', '__pycache__'])
@@ -93,7 +95,19 @@ export async function fetchRepo(
           break
         }
       }
-      return { ref, path: dir, manifestFile, manifestText, contextFile, contextText, candidates: [] }
+      let lockfileFile: string | null = null
+      let lockfileText = ''
+      if (manifestFile === 'package.json') {
+        for (const candidate of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']) {
+          const text = await fetchText(fetchFn, `${base}/${candidate}`)
+          if (text !== null && text.length < 3_000_000) {
+            lockfileFile = candidate
+            lockfileText = text
+            break
+          }
+        }
+      }
+      return { ref, path: dir, manifestFile, manifestText, contextFile, contextText, candidates: [], lockfileFile, lockfileText }
     }
     return null
   }

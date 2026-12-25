@@ -3,7 +3,7 @@ import { ScanSearch, Stethoscope, CheckCircle2, AlertTriangle, Info, XCircle } f
 import type { Tool } from '../data/tools'
 import { TOOLS } from '../data/tools'
 import type { ScanResult, DoctorFinding } from '../lib/scan'
-import { parseManifest, runDoctor, doctorScore, generateAgentSetup } from '../lib/scan'
+import { parseManifest, runDoctor, doctorScore, generateAgentSetup, applyLockfile } from '../lib/scan'
 import type { ProofResult } from '../lib/proof'
 import { compareProof } from '../lib/proof'
 import type { SkillRecommendation } from '../lib/skills'
@@ -61,11 +61,12 @@ export default function ScanPanel({ onApply }: Props) {
     [scan, contextText],
   )
 
-  function runScan(manifestText: string, ctxText: string) {
+  function runScan(manifestText: string, ctxText: string, lockfileText = '', lockfileFile: string | null = null) {
     setError(null)
     setApplied(false)
     try {
-      const result = parseManifest(manifestText)
+      const parsed = parseManifest(manifestText)
+      const result = lockfileFile && lockfileText ? applyLockfile(parsed, lockfileText, lockfileFile) : parsed
       setScan(result)
       setFindings(runDoctor(result, ctxText))
       const tools = TOOLS.filter(t => result.detected.some(d => d.toolId === t.id))
@@ -109,7 +110,7 @@ export default function ScanPanel({ onApply }: Props) {
       const url = new URL(window.location.href)
       url.searchParams.set('repo', `${ref.owner}/${ref.repo}`)
       window.history.replaceState(null, '', url)
-      runScan(fetched.manifestText, fetched.contextText)
+      runScan(fetched.manifestText, fetched.contextText, fetched.lockfileText, fetched.lockfileFile)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not fetch that repo')
     } finally {

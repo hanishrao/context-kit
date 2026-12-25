@@ -23,6 +23,20 @@ npx @raohanish/contextkit doctor --fix  # preview exact edits (red/green diff)
 
 ![context-kit doctor catching a stale Next.js version and missing test command, then agent-readiness proof going 13% to 100%](docs/assets/doctor-demo.svg)
 
+## CI: doctor score on every PR
+
+The GitHub Action posts (and updates) one comment per PR with the doctor score and findings, then fails on drift:
+
+```yaml
+permissions:
+  pull-requests: write
+steps:
+  - uses: actions/checkout@v4
+  - uses: hanishrao/context-kit@main
+```
+
+Exact installed versions are read from `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` when present (CLI and GitHub URL scan).
+
 ## Why
 
 Agent context files rot silently. Versions move, scripts get renamed, commands disappear — and your agent confidently follows instructions that stopped being true months ago. context-kit treats your manifest as ground truth and checks every claim in your context against it. Deterministically — no LLM guessing, no fake benchmarks.
@@ -114,7 +128,7 @@ Status-bar doctor score + Command Palette commands (Doctor, Fix-it preview/apply
 No manifest handy, or starting a new project? Pick tools + assistant manually and download config, per-tool skill files, pre-written ADRs, slash commands (`/plan`, `/adr`, `/architecture`, `/code-review`, `/build-fix`), and `.env.example` for Claude Code, Cursor, Windsurf, GitHub Copilot, Gemini CLI, or any LLM.
 
 ## Honest limitations
-- Scanning reads manifests only — not folder structure or lockfiles. Monorepos are supported (root + subfolder packages, web picker + CLI per-package doctor); private repos use the paste flow or CLI.
+- Scanning reads manifests (+ lockfile exact versions when present) — not folder structure. Monorepos are supported (root + subfolder packages, web picker + CLI per-package doctor); private repos use the paste flow or CLI.
 - Java / PHP / Ruby / mobile aren't supported yet.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
 - Fix-it only applies unambiguous edits; anything it can't prove correct is skipped and reported.

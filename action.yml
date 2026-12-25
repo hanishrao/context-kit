@@ -1,11 +1,19 @@
 name: context-kit drift check
-description: Fail CI when AGENTS.md / .context-kit/manifest.json drift from the repo manifest (package.json, pyproject.toml, go.mod, Cargo.toml).
+description: Fail CI when AGENTS.md / .context-kit/manifest.json drift from the repo manifest, and optionally post the doctor score as a PR comment.
 author: hanishrao
 inputs:
   dir:
     description: Directory containing the repo manifest and .context-kit/manifest.json
     required: false
     default: '.'
+  comment:
+    description: Post/update a doctor score comment on pull requests (needs pull-requests write permission)
+    required: false
+    default: 'true'
+  token:
+    description: GitHub token for the PR comment
+    required: false
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
@@ -13,6 +21,12 @@ runs:
       uses: actions/setup-node@v4
       with:
         node-version: '22'
+    - name: Doctor score comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: node "${{ github.action_path }}/scripts/context-kit.mjs" doctor --dir "${{ inputs.dir }}" --markdown | node "${{ github.action_path }}/scripts/pr-comment.mjs" || true
     - name: Check agent context drift
       shell: bash
       run: node "${{ github.action_path }}/scripts/context-kit.mjs" check --dir "${{ inputs.dir }}"
