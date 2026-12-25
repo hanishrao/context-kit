@@ -22,6 +22,8 @@ export interface DetectedTool {
   major: string
   /** Dependency name that matched, e.g. "next" */
   via: string
+  /** Exact installed version from a lockfile, when available */
+  exact?: string
 }
 
 export interface ScanResult {
@@ -190,6 +192,46 @@ export function verifiedCommands(scan: ScanResult): { label: string; command: st
 }
 
 const PLACEHOLDER_TEST = /no test specified|echo ["']?error/i
+
+/** Exact installed versions from package-lock.json / pnpm-lock.yaml / yarn.lock. */
+export function parseLockfile(text: string, file: string): Record<string, string> {
+  const exact: Record<string, string> = {}
+  try {
+    if (file === 'package-lock.json') {
+      const lock = JSON.parse(text) as { packages?: Record<string, { version?: string }>; dependencies?: Record<string, { version?: string }> }
+      for (const [path, info] of Object.entries(lock.packages ?? {})) {
+        const m = path.match(/node_modules\/(.+)$/)
+        if (m?.[1] && info.version && !exact[m[1]]) exact[m[1]] = info.version
+      }
+      for (const [name, info] of Object.entries(lock.dependencies ?? {})) {
+        if (info.version && !exact[name]) exact[name] = info.version
+      }
+    } else if (file === 'pnpm-lock.yaml') {
+      for (const m of text.matchAll(/^\s{2}(@?[\w./-]+)@(\d+\.\d+\.\d+[^:\s]*):/gm)) {
+        if (m[1] && m[2] && !exact[m[1]]) exact[m[1]] = m[2]
+      }
+    } else if (file === 'yarn.lock') {
+      for (const block of text.split(/\n\n/)) {
+        const name = block.match(/^"?(@?[\w./-]+)@/)?.[1]
+        const version = block.match(/^\s+version[: ]+"?([\d][^"\s]*)/m)?.[1]
+        if (name && version && !exact[name]) exact[name] = version
+      }
+    }
+  } catch { /* unreadable lockfile: keep ranges */ }
+  return exact
+}
+
+/** Enrich detected tools with exact lockfile versions (major follows exact). */
+export function applyLockfile(scan: ScanResult, text: string, file: string): ScanResult {
+  const exact = parseLockfile(text, file)
+  return {
+    ...scan,
+    detected: scan.detected.map(d => {
+      const version = exact[d.via]
+      return version ? { ...d, exact: version, major: version.match(/(\d+)/)?.[1] ?? d.major } : d
+    }),
+  }
+}
 
 export function runDoctor(scan: ScanResult, existingContext = ''): DoctorFinding[] {
   const findings: DoctorFinding[] = []
@@ -389,7 +431,7 @@ function stackLines(scan: ScanResult, tools: Tool[]): string {
   })
   for (const d of scan.detected) {
     if (!tools.some(t => t.id === d.toolId)) {
-      lines.push(`- **${d.name ?? d.toolId} ${d.major}** (\`${d.via}@${d.range}\`)`)
+      lines.push(`- **${d.name ?? d.toolId} ${d.exact ?? d.major}** (\`${d.via}@${d.range}\`${d.exact ? `, installed ${d.exact}` : ''})`)
     }
   }
   if (scan.unmapped.length > 0) {

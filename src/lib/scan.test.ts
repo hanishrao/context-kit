@@ -143,3 +143,18 @@ describe('runDoctor conflicts + token cost', () => {
     expect(findings.some(f => f.title.includes('duplicated rule'))).toBe(true)
   })
 })
+
+describe('parseLockfile / applyLockfile', () => {
+  it('reads exact versions from package-lock.json', async () => {
+    const { parseLockfile, applyLockfile } = await import('./scan')
+    const lock = JSON.stringify({ packages: { '': {}, 'node_modules/next': { version: '15.3.2' }, 'node_modules/react': { version: '19.1.0' } } })
+    expect(parseLockfile(lock, 'package-lock.json')).toMatchObject({ next: '15.3.2', react: '19.1.0' })
+    const scan = applyLockfile(parsePackageJson(NEXT_SAAS), lock, 'package-lock.json')
+    expect(scan.detected.find(d => d.toolId === 'nextjs')?.exact).toBe('15.3.2')
+  })
+  it('reads pnpm and yarn lockfiles', async () => {
+    const { parseLockfile } = await import('./scan')
+    expect(parseLockfile("packages:\n  next@15.3.2:\n    resolution: {}\n", 'pnpm-lock.yaml').next).toBe('15.3.2')
+    expect(parseLockfile('next@^15.1.0:\n  version "15.3.2"\n', 'yarn.lock').next).toBe('15.3.2')
+  })
+})

@@ -71,6 +71,41 @@ function findPackages(root) {
   return out.sort((a, b) => a.dir.length - b.dir.length || a.dir.localeCompare(b.dir))
 }
 
+/** Exact installed versions from a lockfile (package-lock/pnpm/yarn). */
+function lockfileVersions(dir) {
+  const exact = {}
+  try {
+    if (existsSync(join(dir, 'package-lock.json'))) {
+      const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'))
+      for (const [path, info] of Object.entries(lock.packages || {})) {
+        const m = path.match(/node_modules\/(.+)$/)
+        if (m && info?.version && !exact[m[1]]) exact[m[1]] = info.version
+      }
+      for (const [name, info] of Object.entries(lock.dependencies || {})) {
+        if (info?.version && !exact[name]) exact[name] = info.version
+      }
+      return { file: 'package-lock.json', exact }
+    }
+    if (existsSync(join(dir, 'pnpm-lock.yaml'))) {
+      const text = readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')
+      for (const m of text.matchAll(/^\s{2}(@?[\w./-]+)@(\d+\.\d+\.\d+[^:\s]*):/gm)) {
+        if (!exact[m[1]]) exact[m[1]] = m[2]
+      }
+      return { file: 'pnpm-lock.yaml', exact }
+    }
+    if (existsSync(join(dir, 'yarn.lock'))) {
+      const text = readFileSync(join(dir, 'yarn.lock'), 'utf8')
+      for (const block of text.split(/\n\n/)) {
+        const name = (block.match(/^"?(@?[\w./-]+)@/) || [])[1]
+        const version = (block.match(/^\s+version[: ]+"?([\d][^"\s]*)/m) || [])[1]
+        if (name && version && !exact[name]) exact[name] = version
+      }
+      return { file: 'yarn.lock', exact }
+    }
+  } catch { /* unreadable lockfile: fall back to ranges */ }
+  return null
+}
+
 function scanDir(dir) {
   const manifestFile = MANIFESTS.find(f => existsSync(join(dir, f)))
   if (!manifestFile) {
@@ -89,10 +124,13 @@ function scanDir(dir) {
       const found = cands.find(c => c in (pkg.scripts || {}))
       if (found) commands.push({ label, command: run(found) })
     }
+    const detected = detect(deps, JS_MAP)
+    const lock = lockfileVersions(dir)
+    if (lock) for (const d of detected) if (lock.exact[d.via]) { d.exact = lock.exact[d.via]; d.major = majorOf(d.exact) }
     return {
       ...base, ecosystem: 'javascript', project: pkg.name || basename(dir), packageManager: pm,
-      runtime: pkg.engines?.node ? `Node ${pkg.engines.node}` : null,
-      scripts: pkg.scripts || {}, dependencies: deps, detected: detect(deps, JS_MAP), commands,
+      runtime: pkg.engines?.node ? `Node ${pkg.engines.node}` : null, lockfile: lock?.file ?? null,
+      scripts: pkg.scripts || {}, dependencies: deps, detected, commands,
     }
   }
 
@@ -299,7 +337,7 @@ Every command below is derived from that manifest. If one stops being true,
 
 ## Stack (detected, with versions)
 
-${scan.detected.map(d => `- **${d.name} ${d.major}** (\`${d.via}@${d.range}\`)`).join('\n') || '- (no known stack detected)'}
+${scan.detected.map(d => `- **${d.name} ${d.exact ?? d.major}** (\`${d.via}@${d.range}\`${d.exact ? `, installed ${d.exact}` : ''})`).join('\n') || '- (no known stack detected)'}
 ${scan.runtime ? `- Runtime: ${scan.runtime}\n` : ''}- Package manager: ${scan.packageManager}
 
 ## Verified commands
@@ -322,7 +360,7 @@ A change is done when ${done.length ? done.map(c => `\`${c.command}\``).join(', 
     project: scan.project, ecosystem: scan.ecosystem, manifestFile: scan.manifestFile,
     generatedBy: 'context-kit', generatedAt: today, packageManager: scan.packageManager,
     runtime: scan.runtime,
-    stack: scan.detected.map(d => ({ tool: d.tool, via: d.via, range: d.range, major: d.major })),
+    stack: scan.detected.map(d => ({ tool: d.tool, via: d.via, range: d.range, major: d.major, ...(d.exact ? { exact: d.exact } : {}) })),
     commands: Object.fromEntries(scan.commands.map(c => [c.label, c.command])),
     definitionOfDone: done.map(c => c.command),
   }
@@ -401,7 +439,7 @@ try {
     if (asJson) console.log(JSON.stringify(scan, null, 2))
     else {
       console.log(`${scan.project} (${scan.ecosystem}, ${scan.manifestFile})`)
-      console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.major}`).join(', ') || 'none detected'}`)
+      console.log(`Stack: ${scan.detected.map(d => `${d.name} ${d.exact ?? d.major}`).join(', ') || 'none detected'}${scan.lockfile ? ` (exact via ${scan.lockfile})` : ''}`)
       console.log(`Commands: ${scan.commands.map(c => c.command).join(' · ')}`)
       const packages = findPackages(dir)
       if (packages.length > 1) {
@@ -461,7 +499,13 @@ try {
     process.exit(0)
   } else if (command === 'doctor') {
     const { findings, score } = doctor(scan, existing)
-    if (asJson) console.log(JSON.stringify({ score, findings }, null, 2))
+    if (flag('--markdown')) {
+      const icon = score >= 80 ? '🟢' : score >= 50 ? '🟠' : '🔴'
+      console.log(`<!-- context-kit-doctor -->\n### ${icon} Agent context doctor: ${score}/100\n`)
+      if (!findings.length) console.log('✓ No findings. AGENTS.md matches the repo.')
+      for (const f of findings) console.log(`- ${f.severity === 'critical' ? '✗' : f.severity === 'warning' ? '⚠' : 'ℹ'} **${f.title}** — ${f.detail} _Fix: ${f.fix}_`)
+      console.log('\n<sub>[context-kit](https://ck.collectiveai.tools) · deterministic check, no LLM</sub>')
+    } else if (asJson) console.log(JSON.stringify({ score, findings }, null, 2))
     else {
       console.log(`Doctor score: ${score}/100`)
       for (const f of findings) console.log(`${f.severity === 'critical' ? '✗' : f.severity === 'warning' ? '⚠' : 'ℹ'} ${f.title} — ${f.detail}\n  Fix: ${f.fix}`)
