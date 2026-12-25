@@ -1,15 +1,17 @@
 # context-kit — agent guide
 
-Generate AI context for a dev stack: pick tools + assistant, download a zip
-with the assistant's config file, per-tool skills, ADRs, slash commands and
-`.env.example`. Live at https://ck.collectiveai.tools
+Agent Setup Doctor for Claude Code, Cursor and Codex: scan a repo (GitHub
+URL incl. monorepos, or pasted manifest), doctor existing AGENTS.md/CLAUDE.md,
+fix-it diff, verified setup generation, score badge/report card, CLI +
+GitHub Action + VS Code extension. Live at https://ck.collectiveai.tools,
+npm `@raohanish/contextkit`.
 
 Machine-readable version of this file: `.context-kit/manifest.json`.
 If the two disagree, the manifest's `verifiedAt` date decides — then fix both.
 
 ## Verified commands
 
-Run these exactly; do not guess alternatives. All verified 2026-12-23
+Run these exactly; do not guess alternatives. All verified 2026-12-25
 (Node >= 22, see `.nvmrc`). `npm run verify:agent` re-checks that every
 command and path in the manifest still exists.
 
@@ -18,7 +20,7 @@ npm ci                  # install (use ci, not install, for reproducible deps)
 npm run dev             # dev server, http://localhost:5173
 npm run lint            # ESLint over src/
 npx tsc --noEmit        # typecheck (strict, noUncheckedIndexedAccess)
-npm test                # Vitest, happy-dom — 44 tests
+npm test                # Vitest, happy-dom
 npm run build           # tsc + vite build -> dist/
 npm run verify:agent    # manifest commands/paths still exist?
 ```
@@ -45,7 +47,12 @@ src/lib/generator.ts         mergeFiles, generateContextKit (JSZip), downloadZip
 src/lib/scan.ts              manifest scan (JS/Python/Go/Rust) + doctor + verified setup
 src/lib/proof.ts             before/after agent-readiness proof (deterministic)
 src/lib/skills.ts            vetted skills catalog + recommendations
-scripts/context-kit.mjs      zero-dep CLI: scan/doctor/generate/check/proof
+src/lib/fixit.ts             deterministic fix-it edits + line diff
+src/lib/github.ts            GitHub URL scan incl. monorepo tree search
+src/lib/badge.ts             score badge + report card SVG
+src/components/ScanPanel.tsx scan/doctor/fix-it/badge UI
+scripts/context-kit.mjs      zero-dep CLI: scan/doctor(--fix/--badge/--package)/generate/check/proof
+vscode/                      VS Code extension (thin CLI wrapper)
 action.yml                   GitHub Action: drift check in CI
 src/lib/generator.test.ts    generator + data smoke tests
 src/components/App.test.tsx  UI tests
@@ -77,9 +84,8 @@ src/main.tsx                 entry + ErrorBoundary
 
 ## Known gaps (do not "fix" silently in unrelated PRs)
 
-- Generated Cursor output still uses legacy `.cursorrules`; Claude skills are
-  flat `.claude/skills/<tool>.md` instead of `<name>/SKILL.md` folders.
-- Generator emits AGENTS.md + manifest + vetted skills when a manifest is scanned; manual-pick flow still uses legacy per-assistant formats.
-- README/footer links still point at the old `Hyraze/context-kit` name in
-  places; generated headers say `context-kit.dev`, live site is
-  `ck.collectiveai.tools`.
+- Manual-pick flow still uses per-assistant formats; scan flow emits
+  AGENTS.md + manifest + vetted skills.
+- Scanning is manifest-only (no lockfiles/folder structure); Java/PHP/Ruby/
+  mobile unsupported; GitHub URL scan is public repos only.
+- VS Code extension not yet published to the Marketplace (manual step).

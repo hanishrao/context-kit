@@ -352,11 +352,6 @@ function stackLines(scan: ScanResult, tools: Tool[]): string {
       lines.push(`- **${d.name ?? d.toolId} ${d.major}** (\`${d.via}@${d.range}\`)`)
     }
   }
-  for (const d of scan.detected) {
-    if (!tools.some(t => t.id === d.toolId)) {
-      lines.push(`- **${d.name ?? d.toolId} ${d.major}** (\`${d.via}@${d.range}\`)`)
-    }
-  }
   if (scan.unmapped.length > 0) {
     lines.push(`- Also present (no curated rules yet): ${scan.unmapped.map(u => `\`${u}@${scan.dependencies[u] ?? ''}\``).join(', ')}`)
   }

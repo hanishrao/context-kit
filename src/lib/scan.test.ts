@@ -115,3 +115,13 @@ describe('generateAgentSetup', () => {
     expect(manifest.stack.length).toBeGreaterThan(0)
   })
 })
+
+describe('generateAgentSetup stack lines', () => {
+  it('does not duplicate detected tools without a selected pack', () => {
+    const scan = parsePackageJson(NEXT_SAAS)
+    const files = generateAgentSetup(scan, [], 'acme-saas')
+    const agents = files[0]?.content ?? ''
+    const occurrences = agents.split('next@^15.1.0').length - 1
+    expect(occurrences).toBe(1)
+  })
+})

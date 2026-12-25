@@ -2,7 +2,7 @@
 // context-kit CLI — zero dependencies, Node >= 18.
 //
 //   node scripts/context-kit.mjs scan      [--dir path] [--json]
-//   node scripts/context-kit.mjs doctor    [--dir path] [--json] [--fix [--write]] [--badge [--write]]
+//   node scripts/context-kit.mjs doctor    [--dir path] [--json] [--fix [--write]] [--badge [--write]] [--package path]
 //   node scripts/context-kit.mjs generate  [--dir path] [--write]
 //   node scripts/context-kit.mjs check     [--dir path]   (drift check, CI)
 //   node scripts/context-kit.mjs proof     [--dir path]
@@ -380,7 +380,7 @@ const asJson = flag('--json')
 
 try {
   if (!command || command === '--help' || command === '-h') {
-    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write] [--fix]')
+    console.log('context-kit <scan|doctor|generate|check|proof> [--dir path] [--json] [--write] [--fix] [--badge] [--package path]')
     process.exit(command ? 0 : 1)
   }
   const scan = scanDir(dir)
@@ -403,8 +403,9 @@ try {
     const packages = findPackages(dir)
     const results = packages.map(pkg => {
       const pkgScan = scanDir(pkg.dir)
+      // No root-context inheritance: root commands are root-specific and
+      // would false-positive as stale in subpackages (e.g. vscode/).
       const ctxPath = ['AGENTS.md', 'CLAUDE.md'].map(f => join(pkg.dir, f)).find(p => existsSync(p))
-        || ['AGENTS.md', 'CLAUDE.md'].map(f => join(dir, f)).find(p => existsSync(p))
       const ctx = ctxPath ? readFileSync(ctxPath, 'utf8') : ''
       const { findings, score } = doctor(pkgScan, ctx)
       return { path: pkg.dir === dir ? '.' : pkg.dir.slice(dir.length + 1), manifest: pkg.manifest, score, findings }

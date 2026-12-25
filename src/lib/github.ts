@@ -93,18 +93,6 @@ export async function fetchRepo(
           break
         }
       }
-      // Root context as fallback for monorepo packages without their own.
-      if (!contextFile && dir) {
-        const rootBase = `https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${branch}`
-        for (const candidate of CONTEXT_FILES) {
-          const text = await fetchText(fetchFn, `${rootBase}/${candidate}`)
-          if (text !== null) {
-            contextFile = candidate
-            contextText = text
-            break
-          }
-        }
-      }
       return { ref, path: dir, manifestFile, manifestText, contextFile, contextText, candidates: [] }
     }
     return null
