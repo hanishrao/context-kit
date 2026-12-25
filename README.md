@@ -21,7 +21,7 @@ npx @raohanish/contextkit doctor        # score your setup /100
 npx @raohanish/contextkit doctor --fix  # preview exact edits (red/green diff)
 ```
 
-![context-kit doctor catching a stale Next.js version and missing test command, then agent-readiness proof going 13% to 100%](docs/assets/doctor-demo.svg)
+![context-kit doctor catching stale versions and conflicts, fix-it applying edits, score reaching 100/100](docs/assets/context-kit-promo.gif)
 
 ## CI: doctor score on every PR
 
