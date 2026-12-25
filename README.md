@@ -1,4 +1,4 @@
-# context-kit
+# context-kit — Agent Setup Doctor
 
 [![CI](https://github.com/hanishrao/context-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/hanishrao/context-kit/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
@@ -10,22 +10,26 @@
 <a href="https://collectiveai.tools/tools/6b2bcdeef7902dec147c82d3?utm_source=badge" target="_blank" rel="noopener"><img src="https://collectiveai.tools/api/badge/6b2bcdeef7902dec147c82d3.svg" alt="Featured on Collective AI Tools" width="220" height="56"></a>
 
 > **Your `CLAUDE.md` says Next 14. Your `package.json` says Next 15. Your agent is writing last year's code.**
->
-> context-kit is an **Agent Setup Doctor**: it scans your real repo manifest, doctors your existing agent context, generates a verified setup, proves the improvement, and keeps it correct in CI.
 
-**[Try it live →](https://ck.collectiveai.tools)** — paste a GitHub repo URL for a one-click scan, or [scan this repo itself](https://ck.collectiveai.tools/?repo=hanishrao/context-kit). Runs entirely in your browser; public repos are fetched from GitHub in your browser, nothing is uploaded or stored.
+context-kit scans your real repo, doctors your existing agent context (`AGENTS.md` / `CLAUDE.md` / Cursor rules), shows you the exact fixes as a diff, generates a verified setup, proves the improvement, and keeps it correct in CI. For **Claude Code, Cursor, and Codex**.
+
+**[Try it live →](https://ck.collectiveai.tools)** · **[Scan this repo itself →](https://ck.collectiveai.tools/?repo=hanishrao/context-kit)** — paste any public GitHub repo URL for a one-click scan. Runs in your browser; nothing is uploaded or stored.
 
 ```bash
 npx @raohanish/contextkit doctor        # score your setup /100
-npx @raohanish/contextkit doctor --fix  # preview the exact edits (red/green diff)
+npx @raohanish/contextkit doctor --fix  # preview exact edits (red/green diff)
 ```
 
 ![context-kit doctor catching a stale Next.js version and missing test command, then agent-readiness proof going 13% to 100%](docs/assets/doctor-demo.svg)
 
+## Why
+
+Agent context files rot silently. Versions move, scripts get renamed, commands disappear — and your agent confidently follows instructions that stopped being true months ago. context-kit treats your manifest as ground truth and checks every claim in your context against it. Deterministically — no LLM guessing, no fake benchmarks.
+
 ## How it works
 
 ### 1. Scan — don't pick from a list
-Paste a GitHub repo URL at [ck.collectiveai.tools](https://ck.collectiveai.tools) for a one-click scan (shareable: `?repo=owner/name`), or paste your manifest manually. Either way context-kit detects your stack with exact versions:
+Paste a GitHub repo URL for a one-click scan (shareable: `ck.collectiveai.tools/?repo=owner/name`), or paste your manifest manually. Stack is detected with exact versions:
 
 | Ecosystem | Manifest | Detects (examples) |
 |---|---|---|
@@ -35,7 +39,7 @@ Paste a GitHub repo URL at [ck.collectiveai.tools](https://ck.collectiveai.tools
 | Rust | `Cargo.toml` | Axum, Actix Web, Tokio, SQLx + edition |
 
 ### 2. Doctor — find what's wrong with your current context
-Paste your existing `AGENTS.md` / `CLAUDE.md` too, and get a score out of 100 with findings like:
+Score out of 100, with findings like:
 
 - **Stale versions** — "Context says Next.js 14, `package.json` has `next@^15.1.0`"
 - **Stale commands** — context says `npm test`, but the script was renamed to `test:unit` months ago
@@ -44,7 +48,7 @@ Paste your existing `AGENTS.md` / `CLAUDE.md` too, and get a score out of 100 wi
 - No commands at all, unpinned runtime, possible secrets in the context file
 
 ### 3. Fix-it — see the exact edits before anything changes
-Doctor doesn't just complain. It shows a red/green diff of the deterministic fixes it would make: stale versions updated, renamed scripts replaced (`npm test` → `npm run test:unit`), leaked secrets redacted, missing verified-commands block added. Ambiguous cases are skipped with a warning — never guessed. Copy the fixed context from the web UI, or apply in the terminal:
+Doctor doesn't just complain. It shows a red/green diff of the deterministic fixes it would make: stale versions updated, renamed scripts replaced (`npm test` → `npm run test:unit`), leaked secrets redacted, missing verified-commands block added. Ambiguous cases are skipped with a warning — never guessed.
 
 ```bash
 npx @raohanish/contextkit doctor --fix           # preview diff
@@ -72,14 +76,14 @@ Every skill declares its **permissions and token cost**; none bundle scripts, ne
 
 ### 7. Stay correct — CLI + GitHub Action
 
-```bash
-npx @raohanish/contextkit scan              # stack + verified commands
-npx @raohanish/contextkit doctor            # score /100 (exit 1 on critical)
-npx @raohanish/contextkit doctor --fix      # fix-it diff preview (add --write to apply)
-npx @raohanish/contextkit generate --write  # AGENTS.md + .context-kit/manifest.json
-npx @raohanish/contextkit check             # drift check for CI (exit 1 when stale)
-npx @raohanish/contextkit proof             # before/after agent readiness
-```
+| Command | What it does |
+|---|---|
+| `npx @raohanish/contextkit scan` | Stack + verified commands |
+| `npx @raohanish/contextkit doctor` | Score /100 (exit 1 on critical) |
+| `npx @raohanish/contextkit doctor --fix [--write]` | Fix-it diff preview / apply |
+| `npx @raohanish/contextkit generate --write` | `AGENTS.md` + `.context-kit/manifest.json` |
+| `npx @raohanish/contextkit check` | Drift check for CI (exit 1 when stale) |
+| `npx @raohanish/contextkit proof` | Before/after agent readiness |
 
 Zero dependencies, Node ≥ 18, `--dir` / `--json` supported. Or add the Action and context can never silently go stale:
 
@@ -104,6 +108,7 @@ No manifest handy, or starting a new project? Pick tools + assistant manually an
 - Scanning reads your root manifest only — not folder structure or lockfiles. GitHub URL scan works for public repos with a manifest at the root; private repos and monorepo subfolders use the paste flow or CLI.
 - Java / PHP / Ruby / mobile and monorepos aren't supported yet.
 - "Verified" means commands exist in your manifest; context-kit doesn't execute them in your repo.
+- Fix-it only applies unambiguous edits; anything it can't prove correct is skipped and reported.
 
 ## Development
 
