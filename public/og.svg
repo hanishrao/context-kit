@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="760" viewBox="0 0 1600 760" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+<rect width="1600" height="760" rx="24" fill="#0d1117"/>
+<rect x="24" y="24" width="1552" height="712" rx="18" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+<circle cx="70" cy="72" r="11" fill="#ff5f56"/><circle cx="106" cy="72" r="11" fill="#ffbd2e"/><circle cx="142" cy="72" r="11" fill="#27c93f"/>
+<text x="190" y="82" font-size="26" font-weight="bold" fill="#e6edf3" font-family="system-ui, sans-serif">context-kit doctor — your agent context, checked against your repo</text>
+<g font-size="29">
+<text x="70" y="160" fill="#58a6ff">$ context-kit doctor</text>
+<text x="70" y="224" fill="#ffbd2e">Doctor score: 50/100</text>
+<text x="70" y="276" fill="#ff7b72">✗ No test command — an agent cannot verify its changes.</text>
+<text x="70" y="328" fill="#ff7b72">✗ Stale Next.js version — Context says Next.js 14,</text>
+<text x="70" y="380" fill="#ff7b72">  package.json has next@^15.1.0.</text>
+<text x="70" y="432" fill="#8b949e">  Fix: context-kit generate --write</text>
+<text x="70" y="512" fill="#58a6ff">$ context-kit proof</text>
+<text x="70" y="576" fill="#3fb950">Agent readiness: 13% → 100% (deterministic check, not an LLM run)</text>
+<text x="70" y="628" fill="#e6edf3">❌ → ✅ Write Next.js 15-era code    ❌ → ✅ Know when a change is done</text>
+<text x="70" y="680" fill="#8b949e">Scan → doctor → verified AGENTS.md → CI drift check · ck.collectiveai.tools</text>
+</g>
+</svg>

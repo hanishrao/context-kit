@@ -1,28 +1,64 @@
 {
   "name": "context-kit-doctor",
-  "displayName": "context-kit — Agent Setup Doctor",
+  "displayName": "context-kit \u2014 Agent Setup Doctor",
   "description": "Doctor your AGENTS.md / CLAUDE.md against your real manifest: stale versions, renamed scripts, missing commands. Score, fix-it diff, badge.",
   "version": "0.1.0",
   "publisher": "hanishrao",
   "license": "AGPL-3.0-only",
-  "repository": { "type": "git", "url": "https://github.com/hanishrao/context-kit" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hanishrao/context-kit"
+  },
   "homepage": "https://ck.collectiveai.tools",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Linters", "AI", "Other"],
-  "keywords": ["claude code", "cursor", "codex", "agents.md", "claude.md", "ai context"],
-  "activationEvents": ["workspaceContains:AGENTS.md", "workspaceContains:CLAUDE.md", "workspaceContains:package.json"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "claude code",
+    "cursor",
+    "codex",
+    "agents.md",
+    "claude.md",
+    "ai context"
+  ],
+  "activationEvents": [
+    "workspaceContains:AGENTS.md",
+    "workspaceContains:CLAUDE.md",
+    "workspaceContains:package.json"
+  ],
   "main": "./out/extension.js",
   "scripts": {
     "compile": "tsc -p ./",
-    "package": "vsce package"
+    "package": "vsce package",
+    "build": "tsc -p ./"
   },
   "contributes": {
     "commands": [
-      { "command": "contextKit.doctor", "title": "context-kit: Doctor (score my agent setup)" },
-      { "command": "contextKit.fixPreview", "title": "context-kit: Fix-it diff preview" },
-      { "command": "contextKit.fixApply", "title": "context-kit: Fix-it apply" },
-      { "command": "contextKit.badge", "title": "context-kit: Write score badge" },
-      { "command": "contextKit.generate", "title": "context-kit: Generate verified AGENTS.md" }
+      {
+        "command": "contextKit.doctor",
+        "title": "context-kit: Doctor (score my agent setup)"
+      },
+      {
+        "command": "contextKit.fixPreview",
+        "title": "context-kit: Fix-it diff preview"
+      },
+      {
+        "command": "contextKit.fixApply",
+        "title": "context-kit: Fix-it apply"
+      },
+      {
+        "command": "contextKit.badge",
+        "title": "context-kit: Write score badge"
+      },
+      {
+        "command": "contextKit.generate",
+        "title": "context-kit: Generate verified AGENTS.md"
+      }
     ]
   },
   "devDependencies": {
