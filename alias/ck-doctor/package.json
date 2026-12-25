@@ -1,13 +1,29 @@
 {
   "name": "ck-doctor",
-  "version": "1.5.0",
-  "description": "Short alias for context-kit — Agent Setup Doctor for Claude Code, Cursor and Codex. npx ck-doctor",
+  "version": "1.5.1",
+  "description": "Short alias for context-kit \u2014 Agent Setup Doctor for Claude Code, Cursor and Codex. npx ck-doctor",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "bin": { "ck-doctor": "index.mjs" },
-  "files": ["index.mjs", "README.md"],
-  "dependencies": { "@raohanish/contextkit": "^1.5.0" },
+  "bin": {
+    "ck-doctor": "index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "README.md"
+  ],
+  "dependencies": {
+    "@raohanish/contextkit": "^1.5.1"
+  },
   "homepage": "https://ck.collectiveai.tools",
-  "repository": { "type": "git", "url": "https://github.com/hanishrao/context-kit.git" },
-  "keywords": ["agents-md", "claude-code", "cursor", "codex", "doctor"]
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hanishrao/context-kit.git"
+  },
+  "keywords": [
+    "agents-md",
+    "claude-code",
+    "cursor",
+    "codex",
+    "doctor"
+  ]
 }

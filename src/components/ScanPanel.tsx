@@ -168,7 +168,7 @@ export default function ScanPanel({ onApply }: Props) {
       </p>
       <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-2">
         Prefer the terminal?{' '}
-        <code className="text-violet-600 dark:text-violet-400">npx @raohanish/contextkit doctor</code> — same
+        <code className="text-violet-600 dark:text-violet-400">npx ck-doctor doctor</code> — same
         doctor, zero dependencies, CI-friendly exit codes.
       </p>
 
@@ -364,7 +364,7 @@ export default function ScanPanel({ onApply }: Props) {
                     </button>
                   </div>
                   <p className="text-xs text-zinc-500 mt-2">
-                    Same in the terminal: <code>npx @raohanish/contextkit doctor --fix</code> previews,{' '}
+                    Same in the terminal: <code>npx ck-doctor doctor --fix</code> previews,{' '}
                     <code>--fix --write</code> applies.
                   </p>
                 </>
@@ -468,7 +468,7 @@ export default function ScanPanel({ onApply }: Props) {
               <p className="text-sm font-bold text-zinc-900 dark:text-white">Score badge + report card</p>
               <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-1">
                 Static SVG from your real score — no backend, no tracking. Commit the badge to your repo;
-                refresh it with <code>npx @raohanish/contextkit doctor --badge --write</code>.
+                refresh it with <code>npx ck-doctor doctor --badge --write</code>.
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-3">
                 <img
